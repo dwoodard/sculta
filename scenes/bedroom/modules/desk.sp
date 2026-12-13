@@ -46,15 +46,15 @@ desk_mouse_cord = tube([(2.53, -2.0, 0.768), (2.6, -2.08, 0.762), (2.45, -2.2, 0
   | mat("desk_dark", color=(0.18, 0.18, 0.17), roughness=0.5)
 
 # --- chair, pushed out at an angle ---
-desk_chair_seat = box(0.46, 0.44, 0.07) | bevel(vertical, 0.04) | rot(5, -4, 0) | move(0, 0, 0.47) | rot(0, 0, 40) | move(1.85, -1.2, 0)
+desk_chair_seat = box(0.46, 0.44, 0.07) | bevel(vertical, 0.04) | rot(5, -4, 0) | move(0, 0, 0.47) | rot(0, 0, 190) | move(2.08, -1.5, 0)
   | mat("desk_chair_fab", color=(0.15, 0.2, 0.4), roughness=0.9)
-desk_chair_back = box(0.42, 0.06, 0.38) | rot(-8, 0, 0) | move(0.0, -0.2, 0.69) | rot(5, -4, 0) | rot(0, 0, 40) | move(1.85, -1.2, 0)
+desk_chair_back = box(0.42, 0.06, 0.38) | rot(-8, 0, 0) | move(0.0, -0.2, 0.69) | rot(5, -4, 0) | rot(0, 0, 190) | move(2.08, -1.5, 0)
   | mat("desk_chair_fab", color=(0.15, 0.2, 0.4), roughness=0.9)
-desk_chair_post = cyl(0.025, 0.4, z0=0.1) | move(0, 0, 0.0) | rot(0, 0, 40) | move(1.85, -1.2, 0)
+desk_chair_post = cyl(0.025, 0.4, z0=0.1) | move(0, 0, 0.0) | rot(0, 0, 190) | move(2.08, -1.5, 0)
   | mat("desk_chrome", color=(0.5, 0.5, 0.52), metallic=0.8, roughness=0.3)
-desk_chair_legs = [box(0.3, 0.045, 0.035) | move(0.15, 0, 0.07) | rot(0, 0, 72 * i + 10) for i in range(5)] | rot(0, 0, 40) | move(1.85, -1.2, 0)
+desk_chair_legs = [box(0.3, 0.045, 0.035) | move(0.15, 0, 0.07) | rot(0, 0, 72 * i + 10) for i in range(5)] | rot(0, 0, 190) | move(2.08, -1.5, 0)
   | mat("desk_chair_base", color=(0.12, 0.12, 0.13), roughness=0.5)
-desk_chair_wheels = [sphere(0.03, segs=10, rings=6) | move(0.3, 0, 0.03) | rot(0, 0, 72 * i + 10) for i in range(5)] | rot(0, 0, 40) | move(1.85, -1.2, 0)
+desk_chair_wheels = [sphere(0.03, segs=10, rings=6) | move(0.3, 0, 0.03) | rot(0, 0, 72 * i + 10) for i in range(5)] | rot(0, 0, 190) | move(2.08, -1.5, 0)
   | mat("desk_wheel", color=(0.05, 0.05, 0.05), roughness=0.6)
 
 # --- clutter ---
