@@ -29,3 +29,16 @@ The floor in the middle (y > 0.2) is reserved for the next batch of floor clutte
 scenes/bedroom/build.sh /tmp/<your-name>-out <your-module-name>   # module name without .sp
 ```
 Open `/tmp/<your-name>-out/iso.png`. Add `scenes/bedroom/cams/close.json` (same format as iso.json, your own eye and target) for a close-up of your zone and look at the result. Sculta binary: /Users/dustin/projects/sculta/target/release/sculta (override with SCULTA=).
+
+
+## Batch 2 (floor clutter, furniture and extras)
+Batch 1 modules (sleep_, tv_, desk_, deco_) are merged into feature/bedroom-scene and occupy their zones above. Do not enter them. There is no door: the left wall posters and window use that space.
+
+| Module file | Prefix | Zone (x, y, z) |
+|---|---|---|
+| modules/floorclutter.sp | clut_ | Floor only, items under 0.4 m tall. Zone A: x -2.4..0.1, y 0.3..2.4. Zone B: x 0.1..3.0, y 1.8..2.4. Clothes piles (jeans, hoodie, tee, socks), sneakers, a slumped backpack with books spilling out, scattered cassettes and CD cases, an overflowing laundry basket |
+| modules/furniture.sp | furn_ | Left wall only. Dresser x -3..-2.45, y 1.4..2.4, height at most 0.95 (drawer left open, clothes hanging out, junk on top under z 1.2). Low bookshelf x -3..-2.7, y 0.25..1.3, height at most 1.0, books stuffed in sideways and leaning. Lava lamp on top of the bookshelf, near y 0.7 |
+| modules/misc.sp | misc_ | Beanbag chair x 0.2..1.2, y 0.4..1.7. Skateboard leaning on or lying next to the beanbag (inside that footprint). Trash can with overflowing trash at x 2.5..2.9, y -0.1..0.35 |
+| modules/music.sp | music_ | x 1.7..2.9, y 0.5..1.7: an electric guitar leaning on an amp, a basketball, a small trophy and a shoebox on the floor |
+
+Extra rules for batch 2: build every object at the origin, then rot/scale, then move into place (rot and scale act about the world origin). Keep every part inside its zone with 0.05 m margin. Output goes to /tmp/sculta-sessions/<name>-out, not elsewhere. Run the build exactly as `scenes/bedroom/build.sh /tmp/sculta-sessions/<name>-out <module>` with no cd, pipes or chaining, so the permission rule matches. `sculta render` drops thin 4 mm offsets at close range or head-on angles, so judge flat things from the iso camera.
