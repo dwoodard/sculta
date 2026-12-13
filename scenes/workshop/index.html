@@ -295,7 +295,7 @@ try {
       if (o.isPoints || o.isLine || o.isSprite || (o.material && o.material.transparent)) o.visible = false;
     });
   };
-  if (DBG.has("noao")) gtao.enabled = false;
+  gtao.enabled = DBG.has("ao") && !DBG.has("noao");   // off by default: it kept drawing black panels. ?ao turns it back on
   if (DBG.has("aoout")) gtao.output = Number(DBG.get("aoout"));
   /* debugging aid above: aoout 2 depth, 3 normal, 4 AO, 5 denoised AO */
   if (DBG.has("nobloom")) bloom.enabled = false; } catch (e) { console.warn("Post-processing unavailable, using the plain renderer", e); composer = null; }
@@ -700,34 +700,48 @@ function setupFx() {
 
 // ---- Camera tour: a slow glide through close-ups of the room. Any click, drag, scroll or key stops it. --------
 const roomPt = (x, y, z) => new THREE.Vector3(x, z, -y);   // room coordinates -> glTF/Three
-const SHOTS = [
-  ["The room",              [2.6, 2.1, 2.3],   [-1.5, -1.5, 0.9],  7000],
-  ["At the computer",       [0.2, 0.6, 1.5],   [2.0, -1.65, 1.0],  8000],
-  ["TV and console",        [2.3, 1.3, 1.25],  [-0.2, -2.0, 0.45], 8000],
-  ["Bed and the cat",       [0.0, 0.7, 1.45],  [-2.4, -1.3, 0.6],  8000],
-  ["Bookshelf and lava lamp", [0.3, 2.0, 1.4], [-2.8, 0.7, 0.95],  8000],
-  ["The window",            [0.5, 0.5, 1.6],   [-6.0, 0.5, 1.7],   8000],
-  ["Fan and string lights", [1.8, 1.8, 1.3],   [0.0, 0.6, 2.5],    8000],
-  ["Guitar corner",         [0.0, 0.3, 1.4],   [2.3, 1.1, 0.5],    8000],
-  ["Floor clutter",         [1.9, 2.1, 1.0],   [-0.5, 0.9, 0.1],   8000],
-  ["The door",              [-0.8, -1.2, 1.5], [0.8, 2.5, 1.3],    8000],
-  ["Right wall",            [-0.8, 0.0, 1.6],  [3.0, 0.5, 1.5],    8000],
+// Targets for the tour, in room coordinates (x right, y toward the open front, z up): [label, point, nearest, farthest eye distance]
+const TARGETS = [
+  ["The teenager", [2.08, -1.7, 1.15], 0.9, 1.8], ["Keyboard and hands", [1.95, -2.15, 0.85], 0.7, 1.4], ["The CRT monitor", [1.9, -2.2, 0.95], 0.9, 1.8],
+  ["Desk lamp", [2.65, -2.2, 1.05], 0.7, 1.4], ["Pizza box and cans", [1.6, -2.0, 0.8], 0.8, 1.6], ["Swivel chair", [2.08, -1.5, 0.5], 1.0, 2.0],
+  ["The TV", [-0.1, -2.0, 0.55], 1.0, 2.0], ["Game console", [0.1, -1.1, 0.05], 0.8, 1.6], ["Boombox", [-0.9, -2.2, 0.4], 0.8, 1.6], ["Games and tapes", [-0.4, -1.3, 0.1], 0.8, 1.6],
+  ["Sleeping cat", [-2.42, -1.2, 0.65], 0.7, 1.4], ["Bedside lamp", [-1.88, -2.3, 0.8], 0.8, 1.6], ["The bed", [-2.4, -1.0, 0.5], 1.2, 2.4], ["Hoodie on the bed", [-2.4, -0.8, 0.6], 0.8, 1.6],
+  ["Band posters", [-2.2, -2.5, 2.0], 1.4, 2.8], ["Lava lamp", [-2.85, 0.7, 1.2], 0.7, 1.4], ["Bookshelf", [-2.85, 0.8, 0.5], 1.0, 2.0], ["Open dresser", [-2.7, 1.9, 0.5], 1.0, 2.0],
+  ["The window", [-3.0, 0.5, 1.7], 1.2, 2.4], ["Curtains", [-2.95, -0.5, 1.7], 1.0, 2.0], ["The backyard", [-9.0, 0.5, 1.2], 1.6, 2.6], ["Ceiling fan", [0.0, 0.6, 2.6], 1.0, 2.0],
+  ["String lights", [-2.9, -2.4, 2.8], 1.2, 2.4], ["Corkboard", [-3.0, -1.55, 1.5], 1.0, 2.0], ["Beanbag", [0.7, 1.05, 0.3], 1.0, 2.0], ["Skateboard", [0.75, 0.55, 0.05], 0.8, 1.5],
+  ["Trash can", [2.7, 0.1, 0.3], 0.8, 1.6], ["Guitar", [2.5, 1.1, 0.55], 0.9, 1.8], ["Amp and cable", [2.4, 1.1, 0.2], 0.8, 1.6], ["Basketball and trophy", [2.4, 1.4, 0.12], 0.7, 1.4],
+  ["Laundry basket", [2.0, 2.08, 0.3], 0.9, 1.8], ["Backpack and books", [-0.55, 1.65, 0.15], 0.8, 1.6], ["Sneakers", [-1.9, -0.6, 0.05], 0.7, 1.4], ["Jeans and socks", [-1.0, 1.0, 0.05], 0.8, 1.6],
+  ["Cassettes on the floor", [-1.1, 0.95, 0.02], 0.7, 1.4], ["The door", [0.75, 2.5, 1.0], 1.2, 2.4], ["Light switch", [1.45, 2.5, 1.25], 0.7, 1.3], ["Poster wall", [3.0, -1.9, 2.0], 1.4, 2.8],
+  ["World map", [3.0, 0.8, 2.1], 1.2, 2.4], ["Wall clock", [3.0, -0.55, 2.35], 1.0, 2.0], ["CD shelf", [3.0, 1.9, 1.55], 1.0, 2.0], ["The whole room", [-0.3, -0.3, 0.9], 3.8, 4.4],
 ];
-// keep every camera position inside the room (walls at x -3.0..3.0, y -2.5..2.5, floor 0, ceiling 3.0)
-for (const sh of SHOTS) { sh[1] = [Math.min(2.8, Math.max(-2.8, sh[1][0])), Math.min(2.35, Math.max(-2.35, sh[1][1])), Math.min(2.75, Math.max(0.35, sh[1][2]))]; }
-let touring = false, tourIdx = 0, tourTimer = null;
+const IN_ROOM = { x: [-2.8, 2.8], y: [-2.35, 2.35], z: [0.45, 2.7] };
+const inRoom = (p) => p[0] >= IN_ROOM.x[0] && p[0] <= IN_ROOM.x[1] && p[1] >= IN_ROOM.y[0] && p[1] <= IN_ROOM.y[1] && p[2] >= IN_ROOM.z[0] && p[2] <= IN_ROOM.z[1];
+let tourBag = [];
+const rnd = (a, b) => a + Math.random() * (b - a);
+// Pick a random eye position for a target: biased to look from the middle of the room toward the item, always inside the room.
+function eyeFor([, T, dMin, dMax]) {
+  const toCenter = Math.atan2(-0.2 - T[1], -0.2 - T[0]);
+  for (let i = 0; i < 80; i++) {
+    const az = toCenter + rnd(-1.15, 1.15), el = rnd(0.04, 0.5), d = rnd(dMin, dMax);
+    const eye = [T[0] + Math.cos(az) * Math.cos(el) * d, T[1] + Math.sin(az) * Math.cos(el) * d, T[2] + Math.sin(el) * d];
+    if (inRoom(eye)) return eye;
+  }
+  return [Math.max(-2.8, Math.min(2.8, T[0] * 0.3)), Math.max(-2.3, Math.min(2.3, T[1] * 0.3 + 0.6)), 1.5];   // fallback: from the middle of the room
+}
+let touring = false, tourTimer = null, lastTarget = null;
 const tourBtn = document.getElementById("tour");
 function tourStep() {
   if (!touring) return;
-  const [label, eye, tgt, ms] = SHOTS[tourIdx % SHOTS.length]; tourIdx++;
+  if (!tourBag.length) { tourBag = TARGETS.map((_, i) => i).sort(() => Math.random() - 0.5); if (tourBag[tourBag.length - 1] === lastTarget) tourBag.reverse(); }
+  const t = TARGETS[lastTarget = tourBag.pop()], eye = eyeFor(t), fly = rnd(2600, 4200), hold = rnd(2200, 4200);
   if (camera === ortho) setProjection(false);
-  status.textContent = "Tour: " + label;
-  flyTo(roomPt(...eye), roomPt(...tgt), ms * 0.6);
-  tourTimer = setTimeout(tourStep, ms);
+  status.textContent = "Tour: " + t[0];
+  flyTo(roomPt(...eye), roomPt(...t[1]), fly);
+  tourTimer = setTimeout(tourStep, fly + hold);
 }
 function setTour(on) {
   touring = on; clearTimeout(tourTimer); tourBtn.firstChild.textContent = on ? "Tour: on" : "Tour: off"; tourBtn.classList.toggle("on", on);
-  if (on) { tourIdx = 0; tourStep(); }
+  if (on) tourStep();
 }
 tourBtn.onclick = () => setTour(!touring);
 addEventListener("keydown", (e) => { if (e.metaKey || e.ctrlKey || e.altKey) return; if (e.key.toLowerCase() === "t") setTour(!touring); else if (touring && !["Shift", "Control", "Alt", "Meta"].includes(e.key)) setTour(false); });
