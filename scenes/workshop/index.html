@@ -116,7 +116,7 @@ scene.add(rim);
 
 const aspect = () => innerWidth / innerHeight;
 const FOV = 45;
-const persp = new THREE.PerspectiveCamera(FOV, aspect(), 0.02, 200);
+const persp = new THREE.PerspectiveCamera(FOV, aspect(), 0.15, 90);   // a tight near/far range keeps the AO pass's depth precise
 const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 200);
 let camera = persp;
 let controls;
@@ -295,7 +295,10 @@ try {
       if (o.isPoints || o.isLine || o.isSprite || (o.material && o.material.transparent)) o.visible = false;
     });
   };
-  if (DBG.has("noao")) gtao.enabled = false; if (DBG.has("nobloom")) bloom.enabled = false; } catch (e) { console.warn("Post-processing unavailable, using the plain renderer", e); composer = null; }
+  if (DBG.has("noao")) gtao.enabled = false;
+  if (DBG.has("aoout")) gtao.output = Number(DBG.get("aoout"));
+  /* debugging aid above: aoout 2 depth, 3 normal, 4 AO, 5 denoised AO */
+  if (DBG.has("nobloom")) bloom.enabled = false; } catch (e) { console.warn("Post-processing unavailable, using the plain renderer", e); composer = null; }
 const qbtn = document.getElementById("quality");
 function setQuality(on) {
   realistic = on && !!composer;
@@ -338,6 +341,7 @@ function loadModel() {
     setupAnimations();
     collectNightMaterials();
     collectCutaway();
+    { const hide = new URLSearchParams(location.search).get("hide"); if (hide) { const re = new RegExp(hide); current.traverse((o) => { if (o.isMesh && re.test(o.name)) o.visible = false; }); } }   // debugging aid: ?hide=regex
     // A warm point light at every lamp bulb (the old workshop's "bulb" and the bedroom's "*lamp_bulb" parts).
     bulbLight = new THREE.Group();
     current.traverse((o) => {
