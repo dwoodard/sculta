@@ -171,26 +171,54 @@ addEventListener("keydown", (e) => {
 
 makeControls();
 
-new GLTFLoader().load("workshop.glb", (gltf) => {
-  const root = gltf.scene;
-  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  scene.add(root);
-  sceneBox.setFromObject(root);
-  sceneBox.getCenter(sceneCenter);
-  sceneRadius = sceneBox.getSize(new THREE.Vector3()).length() / 2;
-  sun.position.copy(sceneCenter).add(new THREE.Vector3(sceneRadius * 0.4, sceneRadius * 1.1, sceneRadius * 0.4));
-  sun.target.position.copy(sceneCenter);
+// Model to show: ?model=workshop.glb for the old workshop, default is the bedroom.
+// The page re-checks the file every 2 s and swaps the model in place when it changes (camera stays put).
+const MODEL = new URLSearchParams(location.search).get("model") || "bedroom.glb";
+const loader = new GLTFLoader();
+let current = null, bulbLight = null, lastStamp = null, first = true;
 
-  const bulb = root.getObjectByName("bulb");
-  if (bulb) {
-    const light = new THREE.PointLight(0xffc27a, 6, 6, 1.5);
-    light.position.copy(bulb.getWorldPosition(new THREE.Vector3()));
-    scene.add(light);
-  }
-  camera.position.copy(sceneCenter).addScaledVector(new THREE.Vector3(...VIEWS.iso).normalize(), sceneRadius * 2.2);
-  controls.target.copy(sceneCenter);
-  controls.update();
-}, undefined, (e) => { document.getElementById("help").textContent = "Failed to load workshop.glb: " + (e.message || e); });
+function loadModel() {
+  loader.load(MODEL + "?t=" + Date.now(), (gltf) => {
+    if (current) scene.remove(current);
+    if (bulbLight) scene.remove(bulbLight);
+    current = gltf.scene;
+    current.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    scene.add(current);
+    const bulb = current.getObjectByName("bulb");
+    bulbLight = null;
+    if (bulb) {
+      bulbLight = new THREE.PointLight(0xffc27a, 6, 6, 1.5);
+      bulbLight.position.copy(bulb.getWorldPosition(new THREE.Vector3()));
+      scene.add(bulbLight);
+    }
+    if (first) {
+      first = false;
+      sceneBox.setFromObject(current);
+      sceneBox.getCenter(sceneCenter);
+      sceneRadius = sceneBox.getSize(new THREE.Vector3()).length() / 2;
+      sun.position.copy(sceneCenter).add(new THREE.Vector3(sceneRadius * 0.4, sceneRadius * 1.1, sceneRadius * 0.4));
+      sun.target.position.copy(sceneCenter);
+      camera.position.copy(sceneCenter).addScaledVector(new THREE.Vector3(...VIEWS.iso).normalize(), sceneRadius * 2.2);
+      controls.target.copy(sceneCenter);
+      controls.update();
+    }
+    status.textContent = `${MODEL} · ${countParts(current)} parts · updated ${new Date().toLocaleTimeString()}`;
+  }, undefined, (e) => { status.textContent = "Failed to load " + MODEL + ": " + (e.message || e); });
+}
+function countParts(root) { let n = 0; root.traverse((o) => { if (o.isMesh) n++; }); return n; }
+
+const status = document.createElement("div");
+status.style.cssText = "position:fixed;right:12px;top:10px;font-size:12px;color:#223;background:#ffffffc8;padding:6px 10px;border-radius:6px";
+document.body.appendChild(status);
+
+async function poll() {
+  try {
+    const r = await fetch(MODEL, { method: "HEAD", cache: "no-store" });
+    const stamp = r.headers.get("last-modified") + r.headers.get("content-length");
+    if (stamp !== lastStamp) { lastStamp = stamp; loadModel(); }
+  } catch (e) { /* server restarting */ }
+}
+poll(); setInterval(poll, 2000);
 
 addEventListener("resize", () => {
   persp.aspect = aspect(); persp.updateProjectionMatrix();

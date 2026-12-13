@@ -10,7 +10,8 @@ OUT="$1"; shift
 mkdir -p "$OUT"
 if [ "$1" = "all" ]; then set -- $(ls "$HERE/modules" | sed 's/\.sp$//'); fi
 { cat "$HERE/room.sp"; for m in "$@"; do echo; echo "# --- module: $m ---"; cat "$HERE/modules/$m.sp"; done; } > "$OUT/combined.sp"
-"$SCULTA" eval --strict --scene --out "$OUT/scene.glb" < "$OUT/combined.sp" | head -n "${LINES_SHOWN:-80}"
+"$SCULTA" eval --strict --scene --out "$OUT/scene.glb" < "$OUT/combined.sp" > "$OUT/log.txt" 2>&1 || { cat "$OUT/log.txt"; exit 1; }
+awk -v n="${LINES_SHOWN:-80}" 'NR<=n' "$OUT/log.txt"
 for c in iso close; do
   [ -f "$HERE/cams/$c.json" ] && "$SCULTA" render --strict --scene --camera "$HERE/cams/$c.json" --out "$OUT/$c.png" < "$OUT/combined.sp" > /dev/null
 done
