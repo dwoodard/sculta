@@ -76,7 +76,7 @@ desk_can_floor = cyl(0.033, 0.12, axis=x) | rot(0, 0, -30) | move(2.3, -1.45, 0.
 desk_papers = [box(0.21, 0.297, 0.002) | rot(0, 0, 25 * rand(i, 3) * 4 - 40) | move(2.35 + 0.2 * rand(i, 1), -2.0 + 0.1 * rand(i, 2) - 0.05, 0.751 + 0.003 * i) for i in range(5)]
   | mat("desk_paper", color=(0.93, 0.92, 0.88), roughness=0.9)
 # desk lamp
-desk_lamp_base = cyl(0.07, 0.02, z0=0, at=(2.8, -2.35, 0.749))
+desk_lamp_base = cyl(0.07, 0.02, z0=0.75, at=(2.8, -2.35, 0.75))
   | mat("desk_lamp", color=(0.1, 0.35, 0.3), roughness=0.4)
 desk_lamp_arm = tube([(2.8, -2.35, 0.76), (2.78, -2.3, 1.0), (2.7, -2.25, 1.1)], r=0.01)
   | mat("desk_lamp", color=(0.1, 0.35, 0.3), roughness=0.4)
