@@ -12,6 +12,9 @@
   #bar button:hover { background: #eef3fb; }
   #bar button.on { background: #2b5fd9; color: #fff; border-color: #2b5fd9; }
   #bar kbd { font: 11px monospace; opacity: .6; margin-left: 4px; }
+  #bar, #help, #statusLabel { transition: opacity 0.4s; }
+  body.idle #bar, body.idle #help, body.idle #statusLabel { opacity: 0; pointer-events: none; }
+  body.idle canvas { cursor: none !important; }
   #help { position: fixed; left: 12px; bottom: 10px; font-size: 12px; color: #223; background: #ffffffc8; padding: 6px 10px; border-radius: 6px; line-height: 1.5; }
 </style>
 <script type="importmap">
@@ -37,6 +40,7 @@
   <button data-view="left">Left<kbd>6</kbd></button>
   <span class="sep"></span>
   <button id="proj">Perspective<kbd>P</kbd></button>
+  <button id="fs">Full screen<kbd>↵</kbd></button>
   <button id="tour">Tour: off<kbd>T</kbd></button>
   <button id="night">Day<kbd>N</kbd></button>
   <button id="sound">Sound: off<kbd>S</kbd></button>
@@ -744,7 +748,7 @@ function setTour(on) {
   if (on) tourStep();
 }
 tourBtn.onclick = () => setTour(!touring);
-addEventListener("keydown", (e) => { if (e.metaKey || e.ctrlKey || e.altKey) return; if (e.key.toLowerCase() === "t") setTour(!touring); else if (touring && !["Shift", "Control", "Alt", "Meta"].includes(e.key)) setTour(false); });
+addEventListener("keydown", (e) => { if (e.metaKey || e.ctrlKey || e.altKey) return; if (e.key.toLowerCase() === "t") setTour(!touring); else if (touring && !["Shift", "Control", "Alt", "Meta", "Enter"].includes(e.key)) setTour(false); });
 renderer.domElement.addEventListener("pointerdown", () => { if (touring) setTour(false); });
 renderer.domElement.addEventListener("wheel", () => { if (touring) setTour(false); }, { passive: true });
 if (new URLSearchParams(location.search).has("tour")) setTimeout(() => setTour(true), 1500);
@@ -777,6 +781,23 @@ function updateCutaway() {
   for (const o of cutCeiling) o.visible = !ceilHidden;
   if (ceilProxy) ceilProxy.visible = ceilHidden;
 }
+
+
+// ---- Full screen: button or Enter. In full screen the toolbar and labels fade away after a moment of stillness
+// and come back when the mouse moves, so the scene fills the display. ------------------------------------------
+const fsBtn = document.getElementById("fs");
+const fsActive = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function toggleFullscreen() {
+  if (fsActive()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  else { const el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen).call(el).catch?.(() => {}); }
+}
+fsBtn.onclick = toggleFullscreen;
+addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); toggleFullscreen(); } });
+let idleTimer = null;
+function wake() { document.body.classList.remove("idle"); clearTimeout(idleTimer); if (fsActive()) idleTimer = setTimeout(() => document.body.classList.add("idle"), 2600); }
+for (const ev of ["mousemove", "pointerdown", "wheel", "keydown"]) addEventListener(ev, wake, { passive: true });
+function onFsChange() { const on = fsActive(); fsBtn.firstChild.textContent = on ? "Exit full screen" : "Full screen"; fsBtn.classList.toggle("on", on); wake(); }
+document.addEventListener("fullscreenchange", onFsChange); document.addEventListener("webkitfullscreenchange", onFsChange);
 
 // ---- Day / night --------------------------------------------------------------------------------------
 // `night` runs 0 (midday) .. 1 (deep night) and eases toward `nightTarget`. Everything that changes with the
@@ -1093,6 +1114,7 @@ function setupAnimations() {
 function countParts(root) { let n = 0; root.traverse((o) => { if (o.isMesh) n++; }); return n; }
 
 const status = document.createElement("div");
+status.id = "statusLabel";
 status.style.cssText = "position:fixed;right:12px;bottom:10px;max-width:46vw;font-size:12px;color:#223;background:#ffffffc8;padding:6px 10px;border-radius:6px";
 document.body.appendChild(status);
 
