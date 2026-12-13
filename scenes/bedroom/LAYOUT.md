@@ -50,3 +50,11 @@ Extra rules for batch 2: build every object at the origin, then rot/scale, then 
 | modules/backyard.sp | yard_ | Outside the left wall: x -3.2..-30, y -14..14. The lawn top is z 0 (floor level). Nothing may touch or cross x -3.15 (the outer face of the left wall is x -3.1). Keep the window view (x < -3.2, y -0.3..1.3, z 1.1..2.3, looking toward -x) readable: do not put a tall object right against the wall in front of it. |
 
 The window camera is cams/window.json (eye inside the room, looking out the window). build.sh renders it as OUT/window.png: judge the backyard from that image. Bright, saturated, storybook colors. A 90s suburban backyard: lawn, a wooden privacy fence about 12 m out (x about -15, 1.8 m high), trees whose crowns rise above the fence, a garden shed, a trampoline, a barbecue grill, a basketball hoop, flower beds, a garden hose, distant neighbor rooftops beyond the fence. Part names all start with yard_. Keep under 150 parts.
+
+
+## Batch 4: ceiling fan (animated in the viewer)
+| Module file | Prefix | Zone |
+|---|---|---|
+| modules/fan.sp | fan_ | Axis at x 0.0, y 0.6 (room center). Ceiling is z 3.0 (the cutaway has no ceiling slab, so the ceiling plate simply sits at z 2.98..3.0). Everything inside radius 0.7 m of the axis and z 2.3..3.0. |
+
+Required part names (the viewer animates by name): `fan_motor` (the motor housing, exactly centered on the axis x 0.0, y 0.6: the viewer rotates the blades about its center), `fan_blades` (ONE part: all blades plus their iron arms unioned, symmetric about the axis, so it can spin as one piece), `fan_lamp_bulb` (emissive bulb: the viewer adds a warm point light at every part whose name ends in lamp_bulb), plus any other parts you like (fan_mount, fan_rod, fan_canopy, fan_light_bowl, fan_chain...). Everything except fan_blades is static.
