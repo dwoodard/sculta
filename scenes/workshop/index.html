@@ -53,33 +53,61 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
 
+// ?lite = cheaper shadows, for slow or software-rendered GPUs.
+const LITE = new URLSearchParams(location.search).has("lite");
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.VSMShadowMap; // blurred, soft-edged shadows
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+renderer.toneMappingExposure = 1.15;
+RectAreaLightUniformsLib.init();
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xcfd9e8);
+{
+  const c = document.createElement("canvas"); c.width = 2; c.height = 256;
+  const g = c.getContext("2d"), grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, "#9fc3ea"); grad.addColorStop(0.55, "#f2dcc4"); grad.addColorStop(1, "#f7c9a0");
+  g.fillStyle = grad; g.fillRect(0, 0, 2, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  scene.background = t;
+}
 // Image-based light: soft indoor reflections and fill for every PBR material.
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.45;
-scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x6a6258, 0.35));
+scene.environmentIntensity = 0.55;
+// Cool sky fill from above, warm ground bounce from below: the classic animated-film color split.
+scene.add(new THREE.HemisphereLight(0xbcd4ff, 0xffb27a, 0.55));
 
-// Daylight from the left (the window side): the wall shadows the room and a bright patch falls through the window.
-const sun = new THREE.DirectionalLight(0xfff0d8, 3.4);
+// Key: warm low sun from the window side. Soft VSM shadows.
+const sun = new THREE.DirectionalLight(0xffd9a8, 4.2);
 sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.mapSize.set(LITE ? 1024 : 4096, LITE ? 1024 : 4096);
 Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 40 });
-sun.shadow.bias = -0.0004;
+sun.shadow.bias = -0.0003;
 sun.shadow.normalBias = 0.02;
-sun.shadow.radius = 4;
+sun.shadow.radius = 9;
+sun.shadow.blurSamples = LITE ? 6 : 20;
 scene.add(sun, sun.target);
+
+// Fill: cool skylight pouring in through the window (soft area light, no hard shadow).
+const skyLight = new THREE.RectAreaLight(0xb9d3ff, 7, 1.6, 1.2);
+skyLight.position.set(-2.85, 1.7, -0.5);
+skyLight.lookAt(1, 1.0, -0.5);
+scene.add(skyLight);
+// Fake global illumination: warm light bouncing off the sunlit patch on the floor.
+const bounce = new THREE.PointLight(0xffb878, 1.4, 6, 1.2);
+bounce.position.set(-0.5, 0.9, -0.2);
+scene.add(bounce);
+// Rim: faint cool back light so silhouettes separate from the walls.
+const rim = new THREE.DirectionalLight(0x9ec0ff, 0.6);
+rim.position.set(3, 4, 5);
+scene.add(rim);
 
 const aspect = () => innerWidth / innerHeight;
 const FOV = 45;
@@ -189,6 +217,25 @@ addEventListener("keydown", (e) => {
 
 makeControls();
 
+// Color grade, applied after tone mapping: richer saturation, cool shadows, warm highlights, gentle vignette.
+const GRADE = {
+  uniforms: { tDiffuse: { value: null }, sat: { value: 1.22 }, contrast: { value: 1.07 }, vignette: { value: 0.32 } },
+  vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float sat, contrast, vignette; varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, sat);
+      c += (1.0 - smoothstep(0.0, 0.45, l)) * vec3(-0.012, 0.004, 0.035);
+      c *= mix(vec3(1.0), vec3(1.06, 1.0, 0.92), smoothstep(0.45, 1.0, l));
+      c = (c - 0.5) * contrast + 0.5;
+      float d = distance(vUv, vec2(0.5));
+      c *= 1.0 - vignette * smoothstep(0.35, 0.85, d);
+      gl_FragColor = vec4(max(c, 0.0), 1.0);
+    }`,
+};
+
 // Post-processing: ambient occlusion in the creases, bloom on glowing parts, MSAA, then tone mapping.
 let composer = null, renderPass, gtao, bloom;
 let realistic = true;
@@ -201,8 +248,9 @@ function buildComposer() {
   gtao = new GTAOPass(scene, camera, w, h);
   gtao.output = GTAOPass.OUTPUT.Default;
   gtao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.5, thickness: 1.2, scale: 1.1, samples: 16, distanceFallOff: 1, screenSpaceRadius: false });
-  bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.55, 0.5, 1.0);
+  bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.6, 0.7, 1.9);
   composer.addPass(renderPass); composer.addPass(gtao); composer.addPass(bloom); composer.addPass(new OutputPass());
+  composer.addPass(new ShaderPass(GRADE));
 }
 try { buildComposer(); } catch (e) { console.warn("Post-processing unavailable, using the plain renderer", e); composer = null; }
 const qbtn = document.getElementById("quality");
@@ -230,6 +278,7 @@ function loadModel() {
       if (!o.isMesh) return;
       const glassy = o.material.transparent || /glass/i.test(o.material.name || o.name);
       o.castShadow = !glassy;
+      if (glassy) { Object.assign(o.material, { opacity: 0.18, transparent: true, depthWrite: false, roughness: 0.04, metalness: 0.0, envMapIntensity: 3.0 }); }
       o.receiveShadow = true;
       if (o.material.envMapIntensity !== undefined) o.material.envMapIntensity = 1.0;
     });
@@ -239,7 +288,7 @@ function loadModel() {
     current.traverse((o) => {
       if (o.name === "bulb" || /lamp_bulb$/.test(o.name)) {
         const l = new THREE.PointLight(0xffc27a, o.name === "bulb" ? 6 : 5, o.name === "bulb" ? 6 : 4, 1.6);
-        l.castShadow = true; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -0.002; l.shadow.radius = 4;
+        l.castShadow = !LITE; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -0.002; l.shadow.radius = 4;
         l.position.copy(o.getWorldPosition(new THREE.Vector3()));
         bulbLight.add(l);
       }
