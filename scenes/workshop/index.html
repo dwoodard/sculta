@@ -306,7 +306,7 @@ function loadModel() {
     current.traverse((o) => {
       if (o.name === "bulb" || /lamp_bulb$/.test(o.name)) {
         const l = new THREE.PointLight(0xffc27a, o.name === "bulb" ? 6 : 5, o.name === "bulb" ? 6 : 4, 1.6);
-        l.castShadow = !LITE; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -0.002; l.shadow.radius = 4;
+        l.castShadow = new URLSearchParams(location.search).has("bulbshadow"); // point-light + VSM shadows are off by default (suspected cause of a black-quad artifact) l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -0.002; l.shadow.radius = 4;
         l.position.copy(o.getWorldPosition(new THREE.Vector3()));
         bulbLight.add(l);
       }
@@ -324,6 +324,9 @@ function loadModel() {
       camera.position.copy(sceneCenter).addScaledVector(new THREE.Vector3(...VIEWS.iso).normalize(), sceneRadius * 2.2);
       controls.target.copy(sceneCenter);
       controls.update();
+      // ?eye=x,y,z&target=x,y,z in room coordinates (x right, y toward the open front, z up) sets the starting camera.
+      const q = new URLSearchParams(location.search), room = (v) => { const [x, y, z] = v.split(",").map(Number); return new THREE.Vector3(x, z, -y); };
+      if (q.has("eye") && q.has("target")) { camera.position.copy(room(q.get("eye"))); controls.target.copy(room(q.get("target"))); controls.update(); }
     }
     status.textContent = `${MODEL} · ${countParts(current)} parts · updated ${new Date().toLocaleTimeString()}`;
   }, undefined, (e) => { status.textContent = "Failed to load " + MODEL + ": " + (e.message || e); });
