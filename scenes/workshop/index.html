@@ -51,7 +51,8 @@
 </div>
 <div id="help">
   <b>Mouse:</b> middle-drag orbit · ⇧+middle-drag pan · scroll zooms toward the cursor · double-click centers on that point<br>
-  <b>Trackpad:</b> pick a tool (O / H / Z) and drag with the left button · two-finger scroll zooms
+  <b>Trackpad:</b> pick a tool (O / H / Z) and drag with the left button · two-finger scroll zooms<br>
+  <b>Click</b> the TV, lamps, fan, boombox or the <b>light switch by the door</b> (day/night)
 </div>
 <script type="module">
 import * as THREE from "three";
@@ -211,6 +212,10 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   ray.setFromCamera(ndc, camera);
   const hit = ray.intersectObjects(scene.children, true).find((h) => h.object.isMesh);
   if (hit) {
+    if (isSwitchHit(hit)) {
+      setNight(nightTarget === 0); click(0.4, 500);
+      status.textContent = nightTarget === 1 ? "Light switch: night" : "Light switch: day"; return;
+    }
     const p = hit.point, did = interact(hit.object.name);
     if (did) { status.textContent = did; return; }
     status.textContent = `picked: ${hit.object.name || "(unnamed)"} · material ${hit.object.material?.name || "?"} · at (${p.x.toFixed(2)}, ${(-p.z).toFixed(2)}, ${p.y.toFixed(2)}) room x,y,z`;
@@ -223,7 +228,7 @@ renderer.domElement.addEventListener("pointermove", (e) => {
   ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(ndc, camera);
   const h = ray.intersectObjects(scene.children, true).find((x) => x.object.isMesh);
-  renderer.domElement.style.cursor = h && ACTIONS.some(([re]) => re.test(h.object.name)) ? "pointer" : { orbit: "grab", pan: "move", zoom: "zoom-in" }[tool];
+  renderer.domElement.style.cursor = h && (isSwitchHit(h) || ACTIONS.some(([re]) => re.test(h.object.name))) ? "pointer" : { orbit: "grab", pan: "move", zoom: "zoom-in" }[tool];
 });
 
 // Double-click: make the clicked surface point the new orbit center.
@@ -531,6 +536,10 @@ const typingBurst = (t) => 0.5 + 0.5 * Math.sin(t * 0.8);
 
 // ---- Click-to-interact: click the TV, monitor, lamps, fan or boombox -----------------------------------------
 const toggles = { tv: true, monitor: true, deskLamp: true, nightLamp: true, fanLight: true, lava: true, fan: true, boombox: false };
+// The light switch by the door flips the whole room between day and night. The plate is small, so any click that
+// lands within 12 cm of it counts. (Three coordinates: x 1.45, y 1.25 up, z -2.494 for room y 2.494.)
+const SWITCH_PT = new THREE.Vector3(1.45, 1.25, -2.494);
+const isSwitchHit = (h) => h.object.name === "walls_front_switch" || h.point.distanceTo(SWITCH_PT) < 0.12;
 const ACTIONS = [
   [/^tv_(set|bezel|screen|knobs|antbase|ears|stand|sticker)$/, "tv", "TV"],
   [/^desk_(crt|monitor)/, "monitor", "Monitor"],
