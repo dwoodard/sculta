@@ -38,6 +38,8 @@
   <span class="sep"></span>
   <button id="proj">Perspective<kbd>P</kbd></button>
   <button id="night">Day<kbd>N</kbd></button>
+  <button id="sound">Sound: off<kbd>S</kbd></button>
+  <button id="dof">Focus blur: off<kbd>B</kbd></button>
   <button id="motion" class="on">Motion: on<kbd>M</kbd></button>
   <button id="fan" class="on">Fan: on<kbd>F</kbd></button>
   <button id="quality" class="on">Realistic: on<kbd>Q</kbd></button>
@@ -55,6 +57,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
@@ -202,9 +205,19 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   ray.setFromCamera(ndc, camera);
   const hit = ray.intersectObjects(scene.children, true).find((h) => h.object.isMesh);
   if (hit) {
-    const p = hit.point;
+    const p = hit.point, did = interact(hit.object.name);
+    if (did) { status.textContent = did; return; }
     status.textContent = `picked: ${hit.object.name || "(unnamed)"} · material ${hit.object.material?.name || "?"} · at (${p.x.toFixed(2)}, ${(-p.z).toFixed(2)}, ${p.y.toFixed(2)}) room x,y,z`;
   }
+});
+
+let hoverAt = 0;
+renderer.domElement.addEventListener("pointermove", (e) => {
+  if (e.buttons || performance.now() - hoverAt < 90) return; hoverAt = performance.now();
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const h = ray.intersectObjects(scene.children, true).find((x) => x.object.isMesh);
+  renderer.domElement.style.cursor = h && ACTIONS.some(([re]) => re.test(h.object.name)) ? "pointer" : { orbit: "grab", pan: "move", zoom: "zoom-in" }[tool];
 });
 
 // Double-click: make the clicked surface point the new orbit center.
@@ -251,7 +264,8 @@ const GRADE = {
 };
 
 // Post-processing: ambient occlusion in the creases, bloom on glowing parts, MSAA, then tone mapping.
-let composer = null, renderPass, gtao, bloom;
+let composer = null, renderPass, gtao, bloom, bokeh;
+let dofAperture = 0.0016; // larger = shallower focus; blur ramps up quickly away from the focus distance
 let realistic = true;
 function buildComposer() {
   const w = innerWidth, h = innerHeight, pr = renderer.getPixelRatio();
@@ -263,7 +277,9 @@ function buildComposer() {
   gtao.output = GTAOPass.OUTPUT.Default;
   gtao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.5, thickness: 1.2, scale: 1.1, samples: 16, distanceFallOff: 1, screenSpaceRadius: false });
   bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.6, 0.7, 1.9);
-  composer.addPass(renderPass); composer.addPass(gtao); composer.addPass(bloom); composer.addPass(new OutputPass());
+  bokeh = new BokehPass(scene, camera, { focus: 6, aperture: dofAperture, maxblur: 0.03 });
+  bokeh.enabled = false;
+  composer.addPass(renderPass); composer.addPass(gtao); composer.addPass(bokeh); composer.addPass(bloom); composer.addPass(new OutputPass());
   composer.addPass(new ShaderPass(GRADE));
 }
 try { buildComposer(); } catch (e) { console.warn("Post-processing unavailable, using the plain renderer", e); composer = null; }
@@ -275,6 +291,13 @@ function setQuality(on) {
 }
 qbtn.onclick = () => setQuality(!realistic);
 addEventListener("keydown", (e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "q") setQuality(!realistic); });
+let dofOn = !new URLSearchParams(location.search).has("nodof");
+addEventListener("keydown", (e) => { if (e.key === "[" || e.key === "]") { dofAperture = Math.min(0.01, Math.max(0.0002, dofAperture * (e.key === "]" ? 1.4 : 1 / 1.4))); if (bokeh) bokeh.uniforms.aperture.value = dofAperture; status.textContent = "Focus blur strength " + (dofAperture * 1000).toFixed(2); } });
+const dofBtn = document.getElementById("dof");
+function setDof(on) { dofOn = on; dofBtn.firstChild.textContent = on ? "Focus blur: on" : "Focus blur: off"; dofBtn.classList.toggle("on", on); }
+dofBtn.onclick = () => setDof(!dofOn);
+addEventListener("keydown", (e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "b") setDof(!dofOn); });
+setDof(dofOn);
 setQuality(true);
 
 // Model to show: ?model=workshop.glb for the old workshop, default is the bedroom.
@@ -297,6 +320,7 @@ function loadModel() {
       if (o.material.envMapIntensity !== undefined) o.material.envMapIntensity = 1.0;
     });
     scene.add(current);
+    applySurfaceDetail(current);
     setupFan();
     setupAnimations();
     collectNightMaterials();
@@ -307,7 +331,7 @@ function loadModel() {
         const l = new THREE.PointLight(0xffc27a, o.name === "bulb" ? 6 : 5, o.name === "bulb" ? 6 : 4, 1.6);
         l.castShadow = new URLSearchParams(location.search).has("bulbshadow"); // point-light + VSM shadows are off by default (suspected cause of a black-quad artifact) l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -0.002; l.shadow.radius = 4;
         l.position.copy(o.getWorldPosition(new THREE.Vector3()));
-        l.userData.base = l.intensity; bulbLight.add(l);
+        l.userData.base = l.intensity; l.userData.key = ({ desk_lamp_bulb: "deskLamp", fan_lamp_bulb: "fanLight", sleep_lamp_shade: "nightLamp" })[o.name] || "x"; bulbLight.add(l);
       }
     });
     scene.add(bulbLight);
@@ -345,10 +369,167 @@ function setupFan() {
 }
 const FAN_SPEED = 2.2; // rad/s, a medium setting
 const fanBtn = document.getElementById("fan");
-function setFan(on) { fanOn = on; fanBtn.firstChild.textContent = on ? "Fan: on" : "Fan: off"; fanBtn.classList.toggle("on", on); }
+function setFan(on) { fanOn = on; if (typeof toggles !== "undefined") toggles.fan = on; fanBtn.firstChild.textContent = on ? "Fan: on" : "Fan: off"; fanBtn.classList.toggle("on", on); }
 fanBtn.onclick = () => setFan(!fanOn);
 addEventListener("keydown", (e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "f") setFan(!fanOn); });
 
+
+
+// ---- Procedural surface detail --------------------------------------------------------------------------
+// Sculta meshes have no UVs, so the detail is computed in the fragment shader from world position: color
+// variation, roughness variation and a bump normal, per kind of surface (picked by material name).
+const SURFACES = [
+  [/^carpet$/, 1], [/^plaster$/, 2],
+  [/wood|oak|rosewood|pegboard|plank|fence|bed_frame|dresser|nightstand/, 3],
+  [/comforter|sheet|pillow|denim|hoodie|tee|flannel|jeans|beanbag|cloth|rug|sock|blanket|shirt/, 4],
+  [/grass/, 5],
+];
+const NOISE_GLSL = `
+varying vec3 vWP;
+float h31(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x), mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x), mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y), f.z); }
+float fade(float freq){ return clamp(1.0 - length(fwidth(vWP)) * freq * 1.6, 0.0, 1.0); }
+// returns vec2(colorVariation, height)
+vec2 surf(vec3 p){
+#if TEX_KIND == 1
+  float a = vn(p*180.0)*fade(180.0), b = vn(p*520.0)*fade(520.0);
+  return vec2(0.86 + 0.26*(0.6*a+0.4*b) + 0.08*vn(p*3.0), 0.6*a + 0.4*b);
+#elif TEX_KIND == 2
+  float m = 0.6*vn(p*2.5) + 0.4*vn(p*9.0);
+  float peel = vn(p*140.0)*fade(140.0);
+  return vec2(0.97 + 0.06*m, peel*0.3);
+#elif TEX_KIND == 3
+  float w = vn(p*vec3(3.0,7.0,7.0));
+  float g = sin((p.x*0.8 + p.y*0.5 + p.z*0.7)*150.0 + w*3.0)*fade(150.0);
+  return vec2(0.95 + 0.05*(0.5+0.5*g) + 0.05*vn(p*10.0), g*0.2 + vn(p*300.0)*0.08*fade(300.0));
+#elif TEX_KIND == 4
+  float f = 520.0;
+  float wv = (sin(p.x*f)*sin(p.y*f) + sin(p.y*f)*sin(p.z*f) + sin(p.x*f)*sin(p.z*f))/3.0 * fade(f/6.0);
+  float fz = vn(p*1400.0)*fade(1400.0);
+  return vec2(0.96 + 0.05*wv + 0.06*vn(p*6.0), wv*0.4 + fz*0.12);
+#else
+  float bl = vn(p*vec3(90.0,90.0,30.0))*fade(90.0);
+  return vec2(0.82 + 0.3*vn(p*2.2) + 0.1*bl, bl*0.5);
+#endif
+}
+`;
+function patchSurface(mat, kind) {
+  if (mat.userData.proc) return; mat.userData.proc = true;
+  mat.defines = Object.assign(mat.defines || {}, { TEX_KIND: kind });
+  mat.customProgramCacheKey = () => "surf" + kind;
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "varying vec3 vWP;\n#include <common>")
+      .replace("#include <project_vertex>", "#include <project_vertex>\n  vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\n" + NOISE_GLSL)
+      .replace("#include <color_fragment>", "#include <color_fragment>\n  vec2 sv = surf(vWP); diffuseColor.rgb *= sv.x;")
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor + (sv.y - 0.4) * 0.25, 0.04, 1.0);")
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+  {
+    vec3 sp = -vViewPosition, sx = dFdx(sp), sy = dFdy(sp);
+    vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+    float det = dot(sx, r1) * (float(gl_FrontFacing) * 2.0 - 1.0);
+    vec2 dh = vec2(dFdx(sv.y), dFdy(sv.y)) * ${({1: "1.6", 2: "0.45", 3: "0.6", 4: "0.8", 5: "1.0"})[kind]};
+    vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2);
+    normal = normalize(abs(det) * normal - grad);
+  }`);
+  };
+  mat.needsUpdate = true;
+}
+function applySurfaceDetail(root) {
+  if (!new URLSearchParams(location.search).has("detail")) return; // off by default: add ?detail to try the procedural surfaces
+  const seen = new Set();
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material || seen.has(o.material)) return; seen.add(o.material);
+    const nm = o.material.name || "", hit = SURFACES.find(([re]) => re.test(nm));
+    if (hit && o.material.isMeshStandardMaterial) patchSurface(o.material, hit[1]);
+  });
+}
+
+
+// ---- Sound: everything is synthesized with WebAudio (no files). It starts on the first click of "Sound". -----
+let audio = null, soundOn = false;
+const soundBtn = document.getElementById("sound");
+function noiseBuffer(ctx, seconds, kind) {
+  const b = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate), d = b.getChannelData(0); let last = 0;
+  for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; if (kind === "brown") { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w; }
+  return b;
+}
+function startAudio() {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const master = ctx.createGain(); master.gain.value = 0.9; master.connect(ctx.destination);
+  const loop = (buf, filterType, freq, q) => { const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = filterType; f.frequency.value = freq; f.Q.value = q || 0.7;
+    const g = ctx.createGain(); g.gain.value = 0; src.connect(f); f.connect(g); g.connect(master); src.start(); return g; };
+  audio = { ctx, master,
+    fan: loop(noiseBuffer(ctx, 3, "brown"), "lowpass", 260), tv: loop(noiseBuffer(ctx, 2, "white"), "bandpass", 3200, 0.5),
+    room: loop(noiseBuffer(ctx, 3, "brown"), "lowpass", 90), crickets: null, music: { timer: null, step: 0 } };
+  const o = ctx.createOscillator(); o.frequency.value = 4300; const am = ctx.createGain(); am.gain.value = 0;
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 38; const lg = ctx.createGain(); lg.gain.value = 0.5; lfo.connect(lg); lg.connect(am.gain);
+  const cg = ctx.createGain(); cg.gain.value = 0; o.connect(am); am.connect(cg); cg.connect(master); o.start(); lfo.start();
+  audio.crickets = cg;
+}
+function click(vol = 0.25, freq = 2800) {
+  if (!audio) return; const { ctx, master } = audio, t = ctx.currentTime;
+  const src = ctx.createBufferSource(); src.buffer = audio.clickBuf || (audio.clickBuf = noiseBuffer(ctx, 0.05, "white"));
+  const f = ctx.createBiquadFilter(); f.type = "highpass"; f.frequency.value = freq + Math.random() * 1200;
+  const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+  src.connect(f); f.connect(g); g.connect(master); src.start(t); src.stop(t + 0.05);
+}
+const NOTES = [0, 4, 7, 12, 7, 4, 0, 5, 9, 12, 9, 5, 2, 7, 11, 14];
+function musicTick() {
+  if (!audio) return; const { ctx, master, music } = audio, t = ctx.currentTime, n = NOTES[music.step % NOTES.length];
+  const f = 220 * Math.pow(2, n / 12);
+  for (const [mult, type, vol] of [[1, "square", 0.05], [0.5, "triangle", 0.07]]) {
+    const o = ctx.createOscillator(); o.type = type; o.frequency.value = f * mult;
+    const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.2);
+  }
+  if (music.step % 4 === 0) click(0.2, 800);
+  music.step++;
+}
+function updateSound(t, dt) {
+  if (!audio || !soundOn) return;
+  const T = audio.ctx.currentTime, set = (g, v) => g.gain.setTargetAtTime(v, T, 0.15);
+  set(audio.fan, toggles.fan ? 0.09 : 0); set(audio.tv, toggles.tv ? 0.016 : 0); set(audio.room, 0.05);
+  set(audio.crickets, 0.05 * Math.max(0, (night - 0.6) / 0.4) * (0.6 + 0.4 * Math.sin(t * 0.7)));
+  if (typingBurst(t) > 0.55 && Math.random() < dt * 11) click(0.22);
+}
+soundBtn.onclick = () => setSound(!soundOn);
+function setSound(on) {
+  soundOn = on; soundBtn.firstChild.textContent = on ? "Sound: on" : "Sound: off"; soundBtn.classList.toggle("on", on);
+  if (on && !audio) startAudio();
+  if (audio) { audio.ctx.resume(); audio.master.gain.setTargetAtTime(on ? 0.9 : 0, audio.ctx.currentTime, 0.05); }
+}
+addEventListener("keydown", (e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "s") setSound(!soundOn); });
+const typingBurst = (t) => 0.5 + 0.5 * Math.sin(t * 0.8);
+
+// ---- Click-to-interact: click the TV, monitor, lamps, fan or boombox -----------------------------------------
+const toggles = { tv: true, monitor: true, deskLamp: true, nightLamp: true, fanLight: true, lava: true, fan: true, boombox: false };
+const ACTIONS = [
+  [/^tv_(set|bezel|screen|knobs|antbase|ears|stand|sticker)$/, "tv", "TV"],
+  [/^desk_(crt|monitor)/, "monitor", "Monitor"],
+  [/^desk_lamp_/, "deskLamp", "Desk lamp"],
+  [/^sleep_lamp_/, "nightLamp", "Bedside lamp"],
+  [/^fan_(lamp_bulb|light_bowl)/, "fanLight", "Fan light"],
+  [/^fan_(blades|motor|rod|canopy|mount|switch)/, "fan", "Ceiling fan"],
+  [/^furn_lamp_/, "lava", "Lava lamp"],
+  [/^tv_(boombox|bb_|cas)/, "boombox", "Boombox"],
+];
+function interact(name) {
+  const a = ACTIONS.find(([re]) => re.test(name)); if (!a) return null;
+  const key = a[1]; toggles[key] = !toggles[key];
+  if (key === "fan") setFan(toggles.fan);
+  if (key === "boombox") {
+    if (!soundOn) setSound(true);
+    if (audio) { clearInterval(audio.music.timer); if (toggles.boombox) audio.music.timer = setInterval(musicTick, 190); }
+  }
+  click(0.3, 1200); applyTimeOfDay();
+  return `${a[2]}: ${toggles[key] ? "on" : "off"}`;
+}
 
 // ---- Day / night --------------------------------------------------------------------------------------
 // `night` runs 0 (midday) .. 1 (deep night) and eases toward `nightTarget`. Everything that changes with the
@@ -390,8 +571,8 @@ function applyTimeOfDay() {
   if (bloom) { bloom.strength = mix(0.6, 1.05, n); bloom.threshold = mix(1.9, 1.25, n); }
   // lamps and glowing materials come on as it gets dark
   const lampK = mix(0.12, 1.0, Math.min(1, Math.max(0, (n - 0.3) / 0.5)));
-  bulbLight?.children.forEach((l) => { l.intensity = l.userData.base * lampK; });
-  nightMats.forEach((m) => { m.material.emissiveIntensity = m.base * mix(0.45, 1.5, lampK); });
+  bulbLight?.children.forEach((l) => { l.intensity = l.userData.base * lampK * (toggles[l.userData.key] === false ? 0 : 1); });
+  nightMats.forEach((m) => { m.material.emissiveIntensity = m.base * mix(0.45, 1.5, lampK) * (toggles[m.key] === false ? 0.04 : 1); });
   nightK = 1 + n * 1.2;
   drawSky(n);
 }
@@ -399,7 +580,7 @@ function collectNightMaterials() {
   nightMats = []; const seen = new Set();
   current.traverse((o) => {
     if (!o.isMesh || seen.has(o.material)) return;
-    if (/bulb$|^lamp_shade|lamp_lava|clock/.test(o.material.name) && o.material.emissiveIntensity > 0) { seen.add(o.material); nightMats.push({ material: o.material, base: o.material.emissiveIntensity }); }
+    if (/bulb$|^lamp_shade|lamp_lava|clock/.test(o.material.name) && o.material.emissiveIntensity > 0) { seen.add(o.material); nightMats.push({ material: o.material, base: o.material.emissiveIntensity, key: ({ desk_bulb: "deskLamp", fan_bulb: "fanLight", lamp_shade: "nightLamp", furn_lamp_lava: "lava" })[o.material.name] }); }
   });
   applyTimeOfDay();
 }
@@ -485,7 +666,7 @@ function setupAnimations() {
     anims.push((t, dt) => {
       if (t > nextCut) { tgt.copy(palette[Math.floor(hash(t) * palette.length)]); nextCut = t + 0.6 + hash(t * 3.1) * 1.8; flash = 1; }
       cur.lerp(tgt, 1 - Math.exp(-dt * 14)); flash *= Math.exp(-dt * 9);
-      const noise = 0.85 + 0.3 * hash(Math.floor(t * 30));
+      const noise = (0.85 + 0.3 * hash(Math.floor(t * 30))) * (toggles.tv ? 1 : 0.03);
       tv.material.emissive.copy(cur); tv.material.emissiveIntensity = (0.95 + flash * 0.8) * noise;
       tvLight.color.copy(cur); tvLight.intensity = (0.9 + flash * 0.9) * noise * nightK;
     });
@@ -493,7 +674,7 @@ function setupAnimations() {
   const mon = get("desk_crt_screen");
   if (mon) {
     mon.material = mon.material.clone();
-    anims.push((t) => { mon.material.emissiveIntensity = 1.2 + 0.12 * Math.sin(t * 60) + 0.2 * hash(Math.floor(t * 12)); });
+    anims.push((t) => { mon.material.emissiveIntensity = (1.2 + 0.12 * Math.sin(t * 60) + 0.2 * hash(Math.floor(t * 12))) * (toggles.monitor ? 1 : 0.04); });
   }
 
   // String lights: every bulb is its own island, split into 4 chasing groups that twinkle out of step.
@@ -575,6 +756,7 @@ function setupAnimations() {
     blobs.forEach((b) => { b.material = mat; });
     const home = blobs.map((b) => b.position.y);
     anims.push((t) => {
+      if (!toggles.lava) return;
       blobs.forEach((b, i) => {
         const w = 0.35 + 0.25 * hash(i + 1), ph = hash(i + 9) * 6.28;
         b.position.y = home[i] + 0.03 * Math.sin(t * w + ph);
@@ -610,11 +792,17 @@ addEventListener("resize", () => {
 let lastNow = 0;
 renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.1, (now - lastNow) / 1000); lastNow = now;
-  if (fanPivot && fanOn) fanPivot.rotation.y -= FAN_SPEED * dt; // clockwise seen from above
+  if (fanPivot && fanOn) fanPivot.rotation.y -= FAN_SPEED * dt;
+  updateSound(now / 1000, dt); // clockwise seen from above
   stepTimeOfDay(dt);
   if (motionOn) for (const a of anims) a(now / 1000, dt);
   stepAnim(now); controls.update();
-  if (realistic) { renderPass.camera = camera; gtao.camera = camera; composer.render(); }
+  if (realistic) {
+    renderPass.camera = camera; gtao.camera = camera; bokeh.camera = camera;
+    bokeh.enabled = dofOn && camera === persp;
+    if (bokeh.enabled) bokeh.uniforms.focus.value = camera.position.distanceTo(controls.target);
+    composer.render();
+  }
   else renderer.render(scene, camera);
 });
 </script>
