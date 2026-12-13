@@ -337,6 +337,7 @@ function loadModel() {
     setupFan();
     setupAnimations();
     collectNightMaterials();
+    collectCutaway();
     // A warm point light at every lamp bulb (the old workshop's "bulb" and the bedroom's "*lamp_bulb" parts).
     bulbLight = new THREE.Group();
     current.traverse((o) => {
@@ -726,6 +727,24 @@ renderer.domElement.addEventListener("pointerdown", () => { if (touring) setTour
 renderer.domElement.addEventListener("wheel", () => { if (touring) setTour(false); }, { passive: true });
 if (new URLSearchParams(location.search).has("tour")) setTimeout(() => setTour(true), 1500);
 
+
+// ---- Cutaway walls: the front and right walls (and everything mounted on them) disappear while the camera is
+// outside them, so you can always look into the room, and come back as soon as the camera is inside. ---------
+let cutFront = [], cutRight = [];
+function collectCutaway() {
+  cutFront = []; cutRight = [];
+  current.traverse((o) => {
+    if (!o.isMesh) return;
+    if (/^wall_front$|^walls_front_/.test(o.name)) cutFront.push(o);
+    else if (/^wall_right$|^walls_right_/.test(o.name)) cutRight.push(o);
+  });
+}
+function updateCutaway() {
+  const hideFront = camera.position.z < -2.62, hideRight = camera.position.x > 3.12;   // three coords: front wall at z = -2.5, right wall at x = 3.0
+  for (const o of cutFront) o.visible = !hideFront;
+  for (const o of cutRight) o.visible = !hideRight;
+}
+
 // ---- Day / night --------------------------------------------------------------------------------------
 // `night` runs 0 (midday) .. 1 (deep night) and eases toward `nightTarget`. Everything that changes with the
 // time of day is derived from it every frame while it is moving: sun/moon, sky, fill lights, exposure, bloom,
@@ -883,7 +902,7 @@ function setupAnimations() {
 
   // String lights: every bulb is its own island, split into 4 chasing groups that twinkle out of step.
   const groups = [[], [], [], []];
-  for (const name of ["deco_bulbs_back", "deco_bulbs_left"]) {
+  for (const name of ["deco_bulbs_back", "deco_bulbs_left", "walls_front_bulbs", "walls_right_bulbs"]) {
     const m = get(name); if (!m) continue;
     splitIslands(m).forEach((b, i) => groups[i % 4].push(b));
   }
@@ -1064,7 +1083,7 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.1, (now - lastNow) / 1000); lastNow = now;
   if (fanPivot && fanOn) fanPivot.rotation.y -= FAN_SPEED * dt;
   updateSound(now / 1000, dt); // clockwise seen from above
-  stepTimeOfDay(dt); if (beam) beam.material.uniforms.uTime.value = now / 1000;
+  updateCutaway(); stepTimeOfDay(dt); if (beam) beam.material.uniforms.uTime.value = now / 1000;
   if (motionOn) for (const a of anims) a(now / 1000, dt);
   stepAnim(now); controls.update();
   if (realistic) {
