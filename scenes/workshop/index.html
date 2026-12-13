@@ -37,6 +37,7 @@
   <button data-view="left">Left<kbd>6</kbd></button>
   <span class="sep"></span>
   <button id="proj">Perspective<kbd>P</kbd></button>
+  <button id="tour">Tour: off<kbd>T</kbd></button>
   <button id="night">Day<kbd>N</kbd></button>
   <button id="sound">Sound: off<kbd>S</kbd></button>
   <button id="dof">Focus blur: off<kbd>B</kbd></button>
@@ -282,7 +283,18 @@ function buildComposer() {
   composer.addPass(renderPass); composer.addPass(gtao); composer.addPass(bokeh); composer.addPass(bloom); composer.addPass(new OutputPass());
   composer.addPass(new ShaderPass(GRADE));
 }
-try { buildComposer(); } catch (e) { console.warn("Post-processing unavailable, using the plain renderer", e); composer = null; }
+const DBG = new URLSearchParams(location.search);
+try {
+  buildComposer();
+  // The AO pass redraws the whole scene as solid geometry to read depth and normals. Anything see-through
+  // (light shaft, glass, halos) would become a solid black occluder, so keep those out of that pass.
+  gtao.overrideVisibility = function () {
+    this.scene.traverse((o) => {
+      this._visibilityCache.set(o, o.visible);
+      if (o.isPoints || o.isLine || o.isSprite || (o.material && o.material.transparent)) o.visible = false;
+    });
+  };
+  if (DBG.has("noao")) gtao.enabled = false; if (DBG.has("nobloom")) bloom.enabled = false; } catch (e) { console.warn("Post-processing unavailable, using the plain renderer", e); composer = null; }
 const qbtn = document.getElementById("quality");
 function setQuality(on) {
   realistic = on && !!composer;
@@ -531,6 +543,142 @@ function interact(name) {
   return `${a[2]}: ${toggles[key] ? "on" : "off"}`;
 }
 
+
+// ---- Light effects: window light shaft, dust motes, glow halos, desk spotlight, TV haze, fireflies --------------
+let fxGroup = null, beam = null, lampKnow = 1;
+const lightTravel = new THREE.Vector3(1.3, -0.9, 0.15).normalize();
+const glowTex = (() => {
+  const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d");
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, "rgba(255,255,255,1)"); grad.addColorStop(0.18, "rgba(255,255,255,0.55)"); grad.addColorStop(0.5, "rgba(255,255,255,0.12)"); grad.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+// Window opening in three coordinates (x right, y up, z = -room y): the pane is on the left wall at x -3.0.
+const WIN = [[-2.98, 1.1, -1.3], [-2.98, 1.1, 0.3], [-2.98, 2.3, 0.3], [-2.98, 2.3, -1.3]].map((a) => new THREE.Vector3(...a));
+function makeBeam() {
+  const pos = new Float32Array(8 * 3), aT = new Float32Array(8);
+  for (let i = 0; i < 8; i++) aT[i] = i < 4 ? 0 : 1;
+  const idx = [];
+  for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; idx.push(i, j, 4 + j, i, 4 + j, 4 + i); }
+  idx.push(4, 5, 6, 4, 6, 7);                        // far cap
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("aT", new THREE.BufferAttribute(aT, 1)); g.setIndex(idx);
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { uColor: { value: new THREE.Color(1, 0.85, 0.6) }, uIntensity: { value: 1 }, uTime: { value: 0 } },
+    vertexShader: "attribute float aT; varying float vT; varying vec3 vW; void main(){ vT = aT; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",
+    fragmentShader: `uniform vec3 uColor; uniform float uIntensity, uTime; varying float vT; varying vec3 vW;
+      float h(vec3 p){ p = fract(p*0.3183099+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+      float vn(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f);
+        return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
+                   mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
+      void main(){
+        float fall = pow(clamp(1.0 - vT, 0.0, 1.0), 1.4);
+        float n = 0.65 + 0.7 * vn(vW * 2.2 + vec3(uTime * 0.05, uTime * 0.03, 0.0));
+        gl_FragColor = vec4(max(uColor * uIntensity * fall * n * 0.11, vec3(0.0)), 1.0);
+      }`,
+  });
+  const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 5; return mesh;
+}
+function updateBeam() {
+  if (!beam) return;
+  const p = beam.geometry.attributes.position, L = 7;
+  for (let i = 0; i < 4; i++) {
+    p.setXYZ(i, WIN[i].x, WIN[i].y, WIN[i].z);
+    p.setXYZ(4 + i, WIN[i].x + lightTravel.x * L, WIN[i].y + lightTravel.y * L, WIN[i].z + lightTravel.z * L);
+  }
+  p.needsUpdate = true;
+  beam.material.uniforms.uColor.value.copy(sun.color);
+  beam.material.uniforms.uIntensity.value = Math.max(sun.intensity / 4.2, night > 0.6 ? 0.3 : 0) * 1.2;
+}
+function setupFx() {
+  if (fxGroup) scene.remove(fxGroup);
+  fxGroup = new THREE.Group(); scene.add(fxGroup);
+  beam = makeBeam(); fxGroup.add(beam); updateBeam(); if (new URLSearchParams(location.search).has("nobeam")) beam.visible = false;
+
+  // dust motes drifting through the shaft
+  const N = 220, mp = new Float32Array(N * 3), seeds = Array.from({ length: N }, (_, i) => [hash(i), hash(i + 50), hash(i + 99), hash(i + 150)]);
+  const motes = new THREE.Points(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(mp, 3)),
+    new THREE.PointsMaterial({ map: glowTex, size: 0.035, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xfff1cf, opacity: 0.8 }));
+  motes.frustumCulled = false; fxGroup.add(motes);
+  anims.push((t) => {
+    const a = motes.geometry.attributes.position;
+    for (let i = 0; i < N; i++) {
+      const [u, v, w, ph] = seeds[i], tt = (w + t * 0.02 * (0.5 + ph)) % 0.85;
+      const x = WIN[0].x + lightTravel.x * 7 * tt, y = mix(WIN[0].y, WIN[2].y, v) + lightTravel.y * 7 * tt, z = mix(WIN[0].z, WIN[1].z, u) + lightTravel.z * 7 * tt;
+      a.setXYZ(i, x + 0.05 * Math.sin(t * 0.4 + ph * 9), y + 0.06 * Math.sin(t * 0.3 + ph * 7), z + 0.05 * Math.cos(t * 0.35 + ph * 5));
+    }
+    a.needsUpdate = true;
+    motes.material.opacity = 0.85 * Math.max(0, 1 - night * 1.4);
+  });
+
+  // glow halos on the lamps (they follow the lamp toggles and the time of day)
+  const halos = [];
+  for (const [name, size, key] of [["desk_lamp_bulb", 0.45, "deskLamp"], ["fan_lamp_bulb", 0.7, "fanLight"], ["sleep_lamp_shade", 0.6, "nightLamp"]]) {
+    const o = current.getObjectByName(name); if (!o) continue;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffc47a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+    sp.position.copy(new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3())); sp.scale.setScalar(size); fxGroup.add(sp); halos.push([sp, key]);
+  }
+  anims.push(() => { for (const [sp, key] of halos) sp.material.opacity = (toggles[key] === false ? 0 : 1) * (0.12 + 0.55 * lampKnow) * (0.5 + 0.5 * night); });
+
+  // a warm pool of light on the desk from the desk lamp
+  const lampBulb = current.getObjectByName("desk_lamp_bulb");
+  if (lampBulb) {
+    const spot = new THREE.SpotLight(0xffc98a, 0, 3.2, 0.62, 0.9, 1.5);
+    const bp = new THREE.Box3().setFromObject(lampBulb).getCenter(new THREE.Vector3());
+    spot.position.copy(bp); spot.target.position.set(bp.x - 0.35, 0.75, bp.z + 0.18); fxGroup.add(spot, spot.target);
+    anims.push(() => { spot.intensity = 14 * lampKnow * (toggles.deskLamp === false ? 0 : 1); });
+  }
+
+  // fireflies in the backyard at night
+  const F = 70, fp = new Float32Array(F * 3), fs = Array.from({ length: F }, (_, i) => [hash(i + 300), hash(i + 400), hash(i + 500), hash(i + 600)]);
+  const flies = new THREE.Points(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(fp, 3)),
+    new THREE.PointsMaterial({ map: glowTex, size: 0.14, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xd9ff80, opacity: 0 }));
+  flies.frustumCulled = false; fxGroup.add(flies);
+  anims.push((t) => {
+    const a = flies.geometry.attributes.position;
+    for (let i = 0; i < F; i++) { const [u, v, w, ph] = fs[i];
+      a.setXYZ(i, -4.5 - u * 9 + 0.5 * Math.sin(t * 0.3 + ph * 20), 0.5 + v * 1.8 + 0.3 * Math.sin(t * 0.5 + ph * 11), -5 + w * 10 + 0.5 * Math.cos(t * 0.27 + ph * 13)); }
+    a.needsUpdate = true;
+    flies.material.opacity = Math.max(0, (night - 0.6) / 0.4) * (0.5 + 0.5 * Math.sin(t * 2.3));
+  });
+}
+
+
+// ---- Camera tour: a slow glide through close-ups of the room. Any click, drag, scroll or key stops it. --------
+const roomPt = (x, y, z) => new THREE.Vector3(x, z, -y);   // room coordinates -> glTF/Three
+const SHOTS = [
+  ["The room",            [5.5, 5.0, 3.6],  [-0.3, -0.8, 1.0], 7000],
+  ["At the computer",     [3.0, -0.1, 1.55],[2.0, -1.65, 1.0],  8000],
+  ["TV and console",      [1.5, 0.8, 0.9],  [-0.2, -2.0, 0.45], 8000],
+  ["Bed and nightstand",  [-0.3, 0.7, 1.3], [-2.4, -1.3, 0.6],  8000],
+  ["Bookshelf and lava lamp", [-0.6, 1.7, 1.3], [-2.8, 0.7, 0.95], 8000],
+  ["The window",          [-1.1, 0.5, 1.6], [-6.0, 0.5, 1.7],   8000],
+  ["Fan and string lights", [1.6, 1.9, 1.3], [0.0, 0.6, 2.5],   8000],
+  ["Guitar corner",       [3.5, 2.7, 1.3],  [2.3, 1.1, 0.45],   8000],
+  ["Floor clutter",       [1.9, 2.5, 0.95], [-0.5, 0.9, 0.1],   8000],
+];
+let touring = false, tourIdx = 0, tourTimer = null;
+const tourBtn = document.getElementById("tour");
+function tourStep() {
+  if (!touring) return;
+  const [label, eye, tgt, ms] = SHOTS[tourIdx % SHOTS.length]; tourIdx++;
+  if (camera === ortho) setProjection(false);
+  status.textContent = "Tour: " + label;
+  flyTo(roomPt(...eye), roomPt(...tgt), ms * 0.6);
+  tourTimer = setTimeout(tourStep, ms);
+}
+function setTour(on) {
+  touring = on; clearTimeout(tourTimer); tourBtn.firstChild.textContent = on ? "Tour: on" : "Tour: off"; tourBtn.classList.toggle("on", on);
+  if (on) { tourIdx = 0; tourStep(); }
+}
+tourBtn.onclick = () => setTour(!touring);
+addEventListener("keydown", (e) => { if (e.metaKey || e.ctrlKey || e.altKey) return; if (e.key.toLowerCase() === "t") setTour(!touring); else if (touring && !["Shift", "Control", "Alt", "Meta"].includes(e.key)) setTour(false); });
+renderer.domElement.addEventListener("pointerdown", () => { if (touring) setTour(false); });
+renderer.domElement.addEventListener("wheel", () => { if (touring) setTour(false); }, { passive: true });
+if (new URLSearchParams(location.search).has("tour")) setTimeout(() => setTour(true), 1500);
+
 // ---- Day / night --------------------------------------------------------------------------------------
 // `night` runs 0 (midday) .. 1 (deep night) and eases toward `nightTarget`. Everything that changes with the
 // time of day is derived from it every frame while it is moving: sun/moon, sky, fill lights, exposure, bloom,
@@ -558,9 +706,9 @@ function applyTimeOfDay() {
   const dir = SUN_DIR[from].clone().lerp(SUN_DIR[to], k).normalize().multiplyScalar(sceneRadius * 1.6);
   sun.position.copy(sceneCenter).add(dir);
   mixColor(sun.color, seg ? "#ffd9a8" : "#ff8a4a", seg ? "#ff8a4a" : "#9db8ff", k);
-  sun.intensity = seg ? mix(4.2, 2.2, k) : mix(2.2, 0.5, k);
+  sun.intensity = seg ? mix(4.2, 2.2, k) : mix(2.2, 0.3, k);
   // fills
-  hemi.intensity = mix(0.55, 0.09, n);
+  hemi.intensity = mix(0.55, 0.07, n);
   mixColor(hemi.color, "#bcd4ff", "#2a3a77", n); mixColor(hemi.groundColor, "#ffb27a", "#1a1a30", n);
   scene.environmentIntensity = mix(0.55, 0.12, n);
   skyLight.intensity = mix(7, 1.4, n); mixColor(skyLight.color, "#b9d3ff", "#5f7fd0", n);
@@ -573,7 +721,8 @@ function applyTimeOfDay() {
   const lampK = mix(0.12, 1.0, Math.min(1, Math.max(0, (n - 0.3) / 0.5)));
   bulbLight?.children.forEach((l) => { l.intensity = l.userData.base * lampK * (toggles[l.userData.key] === false ? 0 : 1); });
   nightMats.forEach((m) => { m.material.emissiveIntensity = m.base * mix(0.45, 1.5, lampK) * (toggles[m.key] === false ? 0.04 : 1); });
-  nightK = 1 + n * 1.2;
+  nightK = 1 + n * 1.2; lampKnow = lampK;
+  lightTravel.copy(dir).negate().normalize(); updateBeam();
   drawSky(n);
 }
 function collectNightMaterials() {
@@ -651,6 +800,7 @@ const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return
 
 function setupAnimations() {
   anims = [];
+  setupFx();
   const get = (n) => current.getObjectByName(n);
 
   // CRT TV: scene changes every second or two, per-frame static, and a colored glow cast on the floor.
@@ -661,6 +811,8 @@ function setupAnimations() {
     const cur = palette[0].clone(), tgt = palette[0].clone();
     let nextCut = 0, flash = 0;
     const tvLight = new THREE.PointLight(0x8fb0ff, 1.2, 3.5, 1.6);
+    const haze = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x8fb0ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.3 }));
+    haze.scale.setScalar(1.3); fxGroup.add(haze);
     tvLight.position.copy(new THREE.Box3().setFromObject(tv).getCenter(new THREE.Vector3())).add(new THREE.Vector3(0, -0.05, 0.35));
     current.add(tvLight);
     anims.push((t, dt) => {
@@ -668,7 +820,7 @@ function setupAnimations() {
       cur.lerp(tgt, 1 - Math.exp(-dt * 14)); flash *= Math.exp(-dt * 9);
       const noise = (0.85 + 0.3 * hash(Math.floor(t * 30))) * (toggles.tv ? 1 : 0.03);
       tv.material.emissive.copy(cur); tv.material.emissiveIntensity = (0.95 + flash * 0.8) * noise;
-      tvLight.color.copy(cur); tvLight.intensity = (0.9 + flash * 0.9) * noise * nightK;
+      tvLight.color.copy(cur); haze.position.copy(tvLight.position); haze.material.color.copy(cur); haze.material.opacity = (toggles.tv ? 0.16 + flash * 0.12 : 0) * noise; tvLight.intensity = (0.9 + flash * 0.9) * noise * nightK;
     });
   }
   const mon = get("desk_crt_screen");
@@ -794,7 +946,7 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.1, (now - lastNow) / 1000); lastNow = now;
   if (fanPivot && fanOn) fanPivot.rotation.y -= FAN_SPEED * dt;
   updateSound(now / 1000, dt); // clockwise seen from above
-  stepTimeOfDay(dt);
+  stepTimeOfDay(dt); if (beam) beam.material.uniforms.uTime.value = now / 1000;
   if (motionOn) for (const a of anims) a(now / 1000, dt);
   stepAnim(now); controls.update();
   if (realistic) {
