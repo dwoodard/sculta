@@ -455,6 +455,49 @@ function setupAnimations() {
     });
   }
 
+  // Teenager at the computer: head nods and glances around, blinks, chest breathes, forearms type.
+  // Names come from the module contract in scenes/bedroom/LAYOUT.md (person_neck, person_elbow_l/r, ...).
+  {
+    const meshesWith = (re) => { const out = []; current.traverse((o) => { if (o.isMesh && re.test(o.name)) out.push(o); }); return out; };
+    const centerOf = (o) => new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+    const makePivot = (point, meshes) => {
+      const g = new THREE.Group(); g.position.copy(point);
+      const parent = meshes[0].parent; parent.add(g);
+      meshes.forEach((m) => g.attach(m));
+      return g;
+    };
+    const neck = get("person_neck");
+    const headParts = meshesWith(/^person_(head|hair|cap|headphones|eye|pupil|brow|nose|mouth)/);
+    if (neck && headParts.length) {
+      const eyes = headParts.filter((m) => /^person_(eye|pupil)/.test(m.name));
+      const head = makePivot(centerOf(neck), headParts);
+      const blinkers = eyes.map((m) => { const c = centerOf(m); const g = new THREE.Group(); g.position.copy(head.worldToLocal(c.clone())); head.add(g); g.attach(m); return g; });
+      anims.push((t) => {
+        head.rotation.y = 0.16 * Math.sin(t * 0.37) + 0.06 * Math.sin(t * 1.1 + 1);
+        head.rotation.x = 0.04 * Math.sin(t * 0.9) + 0.02 * Math.sin(t * 2.6);
+        head.rotation.z = 0.025 * Math.sin(t * 0.53 + 2);
+        const phase = t % 3.7, blink = phase < 0.14 ? 1 - Math.sin((phase / 0.14) * Math.PI) * 0.92 : 1;
+        blinkers.forEach((g) => { g.scale.y = blink; });
+      });
+    }
+    const chest = meshesWith(/^person_(torso|shirt)/);
+    if (chest.length) {
+      const b = new THREE.Box3(); chest.forEach((m) => b.expandByObject(m));
+      const g = makePivot(new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y, (b.min.z + b.max.z) / 2), chest);
+      anims.push((t) => { const k = Math.sin(t * 1.6); g.scale.set(1 + 0.006 * k, 1 + 0.012 * k, 1 + 0.006 * k); });
+    }
+    for (const side of ["l", "r"]) {
+      const elbow = get(`person_elbow_${side}`), arm = meshesWith(new RegExp(`^person_forearm_${side}`));
+      if (!elbow || !arm.length) continue;
+      const g = makePivot(centerOf(elbow), arm), off = side === "l" ? 0 : 1.7;
+      anims.push((t) => {
+        const burst = 0.5 + 0.5 * Math.sin(t * 0.8 + off * 3);   // typing comes in bursts
+        g.rotation.x = burst * (0.07 * Math.sin(t * 17 + off) + 0.04 * Math.sin(t * 9.3 + off * 2));
+        g.rotation.y = burst * 0.03 * Math.sin(t * 6 + off);
+      });
+    }
+  }
+
   // Lava lamp: each blob drifts up and down at its own pace, squashing a little, and the glow breathes.
   const lava = get("furn_lamp_blobs");
   if (lava) {
