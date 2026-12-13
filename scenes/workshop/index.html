@@ -194,6 +194,20 @@ function zoomExtents() {
   flyTo(sceneCenter.clone().addScaledVector(dir, sceneRadius * 2.2), sceneCenter.clone());
 }
 
+// Click a part (without dragging) to read its name in the top-right label. Handy for reporting "that thing there".
+let downAt = null;
+renderer.domElement.addEventListener("pointerdown", (e) => { downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4 || e.button !== 0) return;
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(scene.children, true).find((h) => h.object.isMesh);
+  if (hit) {
+    const p = hit.point;
+    status.textContent = `picked: ${hit.object.name || "(unnamed)"} · material ${hit.object.material?.name || "?"} · at (${p.x.toFixed(2)}, ${(-p.z).toFixed(2)}, ${p.y.toFixed(2)}) room x,y,z`;
+  }
+});
+
 // Double-click: make the clicked surface point the new orbit center.
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 renderer.domElement.addEventListener("dblclick", (e) => {
