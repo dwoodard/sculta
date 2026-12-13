@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workshop scene</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe6f0; font-family: system-ui, sans-serif; }
+  #bar { position: fixed; left: 12px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+         background: #ffffffe6; padding: 6px 8px; border-radius: 8px; box-shadow: 0 1px 4px #0003; font-size: 13px; color: #223; }
+  #bar .sep { width: 1px; height: 20px; background: #0002; margin: 0 4px; }
+  #bar button { font: inherit; padding: 4px 9px; border: 1px solid #0003; border-radius: 5px; background: #fff; cursor: pointer; color: #223; }
+  #bar button:hover { background: #eef3fb; }
+  #bar button.on { background: #2b5fd9; color: #fff; border-color: #2b5fd9; }
+  #bar kbd { font: 11px monospace; opacity: .6; margin-left: 4px; }
+  #help { position: fixed; left: 12px; bottom: 10px; font-size: 12px; color: #223; background: #ffffffc8; padding: 6px 10px; border-radius: 6px; line-height: 1.5; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="bar">
+  <button data-tool="orbit" class="on">Orbit<kbd>O</kbd></button>
+  <button data-tool="pan">Pan<kbd>H</kbd></button>
+  <button data-tool="zoom">Zoom<kbd>Z</kbd></button>
+  <span class="sep"></span>
+  <button id="extents">Zoom extents<kbd>⇧Z</kbd></button>
+  <span class="sep"></span>
+  <button data-view="iso">Iso<kbd>1</kbd></button>
+  <button data-view="top">Top<kbd>2</kbd></button>
+  <button data-view="front">Front<kbd>3</kbd></button>
+  <button data-view="right">Right<kbd>4</kbd></button>
+  <button data-view="back">Back<kbd>5</kbd></button>
+  <button data-view="left">Left<kbd>6</kbd></button>
+  <span class="sep"></span>
+  <button id="proj">Perspective<kbd>P</kbd></button>
+</div>
+<div id="help">
+  <b>Mouse:</b> middle-drag orbit · ⇧+middle-drag pan · scroll zooms toward the cursor · double-click centers on that point<br>
+  <b>Trackpad:</b> pick a tool (O / H / Z) and drag with the left button · two-finger scroll zooms
+</div>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xdfe6f0);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x777788, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 30 });
+scene.add(sun, sun.target);
+
+const aspect = () => innerWidth / innerHeight;
+const FOV = 45;
+const persp = new THREE.PerspectiveCamera(FOV, aspect(), 0.02, 200);
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 200);
+let camera = persp;
+let controls;
+let tool = "orbit";
+let sceneBox = new THREE.Box3(), sceneCenter = new THREE.Vector3(), sceneRadius = 5;
+
+function makeControls() {
+  const prev = controls;
+  const target = prev ? prev.target.clone() : new THREE.Vector3();
+  prev?.dispose();
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.12;
+  controls.zoomToCursor = true;
+  controls.screenSpacePanning = true;
+  controls.target.copy(target);
+  applyTool();
+  controls.update();
+}
+
+// SketchUp-style buttons: middle = orbit, shift+middle = pan (OrbitControls pans on shift for any button);
+// the left button follows the active tool so a trackpad works too.
+function applyTool() {
+  const T = THREE.MOUSE, M = { orbit: T.ROTATE, pan: T.PAN, zoom: T.DOLLY }[tool];
+  controls.mouseButtons = { LEFT: M, MIDDLE: T.ROTATE, RIGHT: T.PAN };
+  controls.touches = { ONE: { orbit: THREE.TOUCH.ROTATE, pan: THREE.TOUCH.PAN, zoom: THREE.TOUCH.DOLLY_PAN }[tool], TWO: THREE.TOUCH.DOLLY_PAN };
+  document.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === tool));
+  renderer.domElement.style.cursor = { orbit: "grab", pan: "move", zoom: "zoom-in" }[tool];
+}
+
+// Orthographic frustum sized to match what the perspective camera currently sees at the target.
+function syncOrtho() {
+  const dist = persp.position.distanceTo(controls.target);
+  const h = Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * dist;
+  Object.assign(ortho, { left: -h * aspect(), right: h * aspect(), top: h, bottom: -h, zoom: 1 });
+  ortho.position.copy(persp.position); ortho.quaternion.copy(persp.quaternion);
+  ortho.updateProjectionMatrix();
+}
+function setProjection(parallel) {
+  if (parallel && camera === persp) { syncOrtho(); camera = ortho; }
+  else if (!parallel && camera === ortho) {
+    const dist = persp.position.distanceTo(controls.target);
+    const d = camera.position.clone().sub(controls.target).normalize();
+    persp.position.copy(controls.target).addScaledVector(d, dist / ortho.zoom);
+    persp.quaternion.copy(ortho.quaternion);
+    camera = persp;
+  }
+  document.getElementById("proj").firstChild.textContent = camera === ortho ? "Parallel" : "Perspective";
+  makeControls();
+}
+
+// Smooth camera moves (SketchUp animates view changes)
+let anim = null;
+function flyTo(position, target, ms = 350) {
+  anim = { t0: performance.now(), ms, p0: camera.position.clone(), g0: controls.target.clone(), p1: position, g1: target };
+}
+function stepAnim(now) {
+  if (!anim) return;
+  const k = Math.min(1, (now - anim.t0) / anim.ms), e = k * k * (3 - 2 * k);
+  camera.position.lerpVectors(anim.p0, anim.p1, e);
+  controls.target.lerpVectors(anim.g0, anim.g1, e);
+  if (k === 1) anim = null;
+}
+
+// glTF is Y-up. Sculta's Z-up +x/+y become +x/-z here, so "front" looks in from Sculta's open +y side.
+const VIEWS = {
+  iso: [1, 0.7, -1], top: [0, 1, 0.0001], front: [0, 0.15, -1],
+  right: [1, 0.15, 0], back: [0, 0.15, 1], left: [-1, 0.15, 0],
+};
+function showView(name) {
+  const dir = new THREE.Vector3(...VIEWS[name]).normalize();
+  const dist = camera === ortho ? sceneRadius * 3 : sceneRadius * 2.2;
+  flyTo(sceneCenter.clone().addScaledVector(dir, dist), sceneCenter.clone());
+  if (camera === ortho) ortho.zoom = Math.max(0.2, 1);
+}
+function zoomExtents() {
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  if (camera === ortho) { ortho.zoom = 1; ortho.updateProjectionMatrix(); }
+  flyTo(sceneCenter.clone().addScaledVector(dir, sceneRadius * 2.2), sceneCenter.clone());
+}
+
+// Double-click: make the clicked surface point the new orbit center.
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+renderer.domElement.addEventListener("dblclick", (e) => {
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(scene.children, true).find((h) => h.object.isMesh);
+  if (hit) flyTo(camera.position.clone().add(hit.point.clone().sub(controls.target)), hit.point.clone(), 300);
+});
+
+document.querySelectorAll("[data-tool]").forEach((b) => b.onclick = () => { tool = b.dataset.tool; applyTool(); });
+document.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => showView(b.dataset.view));
+document.getElementById("extents").onclick = zoomExtents;
+document.getElementById("proj").onclick = () => setProjection(camera === persp);
+addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "z" && e.shiftKey) zoomExtents();
+  else if ({ o: "orbit", h: "pan", z: "zoom" }[k]) { tool = { o: "orbit", h: "pan", z: "zoom" }[k]; applyTool(); }
+  else if (k === "p") setProjection(camera === persp);
+  else if (["1", "2", "3", "4", "5", "6"].includes(k)) showView(["iso", "top", "front", "right", "back", "left"][+k - 1]);
+});
+
+makeControls();
+
+new GLTFLoader().load("workshop.glb", (gltf) => {
+  const root = gltf.scene;
+  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  scene.add(root);
+  sceneBox.setFromObject(root);
+  sceneBox.getCenter(sceneCenter);
+  sceneRadius = sceneBox.getSize(new THREE.Vector3()).length() / 2;
+  sun.position.copy(sceneCenter).add(new THREE.Vector3(sceneRadius * 0.4, sceneRadius * 1.1, sceneRadius * 0.4));
+  sun.target.position.copy(sceneCenter);
+
+  const bulb = root.getObjectByName("bulb");
+  if (bulb) {
+    const light = new THREE.PointLight(0xffc27a, 6, 6, 1.5);
+    light.position.copy(bulb.getWorldPosition(new THREE.Vector3()));
+    scene.add(light);
+  }
+  camera.position.copy(sceneCenter).addScaledVector(new THREE.Vector3(...VIEWS.iso).normalize(), sceneRadius * 2.2);
+  controls.target.copy(sceneCenter);
+  controls.update();
+}, undefined, (e) => { document.getElementById("help").textContent = "Failed to load workshop.glb: " + (e.message || e); });
+
+addEventListener("resize", () => {
+  persp.aspect = aspect(); persp.updateProjectionMatrix();
+  const h = ortho.top; Object.assign(ortho, { left: -h * aspect(), right: h * aspect() }); ortho.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+renderer.setAnimationLoop((now) => { stepAnim(now); controls.update(); renderer.render(scene, camera); });
+</script>
+</body>
+</html>
