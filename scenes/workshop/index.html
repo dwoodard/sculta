@@ -184,13 +184,16 @@ function loadModel() {
     current = gltf.scene;
     current.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(current);
-    const bulb = current.getObjectByName("bulb");
-    bulbLight = null;
-    if (bulb) {
-      bulbLight = new THREE.PointLight(0xffc27a, 6, 6, 1.5);
-      bulbLight.position.copy(bulb.getWorldPosition(new THREE.Vector3()));
-      scene.add(bulbLight);
-    }
+    // A warm point light at every lamp bulb (the old workshop's "bulb" and the bedroom's "*lamp_bulb" parts).
+    bulbLight = new THREE.Group();
+    current.traverse((o) => {
+      if (o.name === "bulb" || /lamp_bulb$/.test(o.name)) {
+        const l = new THREE.PointLight(0xffc27a, o.name === "bulb" ? 6 : 2.5, o.name === "bulb" ? 6 : 3, 1.5);
+        l.position.copy(o.getWorldPosition(new THREE.Vector3()));
+        bulbLight.add(l);
+      }
+    });
+    scene.add(bulbLight);
     if (first) {
       first = false;
       sceneBox.setFromObject(current);

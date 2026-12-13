@@ -90,3 +90,5 @@ desk_floppies = [box(0.09, 0.09, 0.003) | rot(0, 0, 30 * rand(i, 5) - 12) | move
   | mat("desk_floppy", color=(0.12, 0.12, 0.16), roughness=0.5)
 desk_cds = [cyl(0.06, 0.0012) | move(0.012 * rand(i, 8), 0.01 * rand(i, 9), 0.0016 * i) for i in range(5)] | rot(0, 0, 0) | move(1.78, -2.4, 0.749)
   | mat("desk_cd", color=(0.75, 0.78, 0.85), metallic=0.7, roughness=0.2)
+desk_lamp_bulb = sphere(0.028, at=(2.665, -2.2, 1.075))
+  | mat("desk_bulb", color=(1.0, 0.92, 0.65), emissive=(1.0, 0.8, 0.45), emissive_strength=4.0)
