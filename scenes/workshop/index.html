@@ -37,6 +37,7 @@
   <button data-view="left">Left<kbd>6</kbd></button>
   <span class="sep"></span>
   <button id="proj">Perspective<kbd>P</kbd></button>
+  <button id="fan" class="on">Fan: on<kbd>F</kbd></button>
   <button id="quality" class="on">Realistic: on<kbd>Q</kbd></button>
 </div>
 <div id="help">
@@ -283,6 +284,7 @@ function loadModel() {
       if (o.material.envMapIntensity !== undefined) o.material.envMapIntensity = 1.0;
     });
     scene.add(current);
+    setupFan();
     // A warm point light at every lamp bulb (the old workshop's "bulb" and the bedroom's "*lamp_bulb" parts).
     bulbLight = new THREE.Group();
     current.traverse((o) => {
@@ -310,6 +312,25 @@ function loadModel() {
     status.textContent = `${MODEL} · ${countParts(current)} parts · updated ${new Date().toLocaleTimeString()}`;
   }, undefined, (e) => { status.textContent = "Failed to load " + MODEL + ": " + (e.message || e); });
 }
+// Animation: spin the ceiling fan. Sculta parts are static meshes, so we re-parent fan_blades onto a pivot
+// that sits on the vertical axis through fan_motor's center and rotate that pivot.
+let fanPivot = null, fanOn = true;
+function setupFan() {
+  fanPivot = null;
+  const blades = current.getObjectByName("fan_blades"), motor = current.getObjectByName("fan_motor");
+  if (!blades || !motor) return;
+  const c = new THREE.Box3().setFromObject(motor).getCenter(new THREE.Vector3());
+  fanPivot = new THREE.Group();
+  fanPivot.position.set(c.x, 0, c.z);
+  blades.parent.add(fanPivot);
+  fanPivot.attach(blades);
+}
+const FAN_SPEED = 2.2; // rad/s, a medium setting
+const fanBtn = document.getElementById("fan");
+function setFan(on) { fanOn = on; fanBtn.firstChild.textContent = on ? "Fan: on" : "Fan: off"; fanBtn.classList.toggle("on", on); }
+fanBtn.onclick = () => setFan(!fanOn);
+addEventListener("keydown", (e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "f") setFan(!fanOn); });
+
 function countParts(root) { let n = 0; root.traverse((o) => { if (o.isMesh) n++; }); return n; }
 
 const status = document.createElement("div");
@@ -331,7 +352,10 @@ addEventListener("resize", () => {
   renderer.setSize(innerWidth, innerHeight);
   composer?.setSize(innerWidth, innerHeight);
 });
+let lastNow = 0;
 renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.1, (now - lastNow) / 1000); lastNow = now;
+  if (fanPivot && fanOn) fanPivot.rotation.y -= FAN_SPEED * dt; // clockwise seen from above
   stepAnim(now); controls.update();
   if (realistic) { renderPass.camera = camera; gtao.camera = camera; composer.render(); }
   else renderer.render(scene, camera);
