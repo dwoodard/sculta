@@ -1,0 +1,157 @@
+# frontwall (W15): decor on the interior of the front wall (face y = 2.5). Prefix walls_front_dec_. Items protrude toward -y by at most 0.35.
+# Wall plane helpers: local x is world x, local z is world z, depth d is the distance from the wall (y = 2.5 - d).
+# Tilt t rotates an item in the wall plane about its pivot (X, Z). Keep out: door x 0.15..1.3 z 0..2.2, switch x 1.35..1.55 z 1.15..1.35.
+def PG(w, h, dx, dz, d, t, X, Z) = box(w, 0.004, h, at=(dx, 2.5 - d, dz)) | rot(0, t, 0) | move(X, 0, Z)
+def TG(w, h, ox, oz, d, a, t, X, Z) = box(w, 0.004, h) | rot(0, a, 0) | move(ox, 2.5 - d, oz) | rot(0, t, 0) | move(X, 0, Z)
+def CG(r, dx, dz, d, t, X, Z) = cyl(r, 0.004, axis=y, at=(dx, 2.5 - d, dz)) | rot(0, t, 0) | move(X, 0, Z)
+def MP(m, r, g, b) = m | mat("df_" + r + "_" + g + "_" + b, color=(r / 255, g / 255, b / 255), roughness=0.9)
+def TAPE(ox, oz, d, a, t, X, Z) = MP(TG(0.05, 0.02, ox, oz, d, a, t, X, Z), 232, 222, 170)
+
+# ======== 1 full-length mirror above the dresser (x -2.9..-2.2, z 1.2..2.2), tilt 2 ========
+walls_front_dec_mirror_frame = box(0.7, 0.035, 1.0, at=(0, 2.4825, 0)) | cut(box(0.58, 0.2, 0.88, at=(0, 2.5, 0))) | rot(0, 2, 0) | move(-2.55, 0, 1.7)
+  | mat("df_mirror_wood", color=(0.36, 0.21, 0.11), roughness=0.6)
+walls_front_dec_mirror_glass = box(0.6, 0.006, 0.9, at=(0, 2.494, 0)) | rot(0, 2, 0) | move(-2.55, 0, 1.7)
+  | mat("df_mirror_glass", color=(0.72, 0.84, 0.9), metallic=0.8, roughness=0.08)
+walls_front_dec_mirror_shine = union([box(0.05, 0.002, 0.7) | rot(0, 25, 0) | move(-0.1, 2.4865, 0.02), box(0.02, 0.002, 0.55) | rot(0, 25, 0) | move(0.0, 2.4865, 0.0)]) | rot(0, 2, 0) | move(-2.55, 0, 1.7)
+  | mat("df_mirror_shine", color=(0.95, 0.98, 1.0), roughness=0.2)
+walls_front_dec_mirror_note_yellow = MP(TG(0.1, 0.1, -0.2, 0.33, 0.0125, 9, 2, -2.55, 1.7), 250, 224, 80)
+walls_front_dec_mirror_note_pink = MP(TG(0.08, 0.08, -0.12, 0.18, 0.0125, -14, 2, -2.55, 1.7), 240, 140, 180)
+walls_front_dec_mirror_photo = MP(TG(0.09, 0.11, 0.2, -0.3, 0.0125, 11, 2, -2.55, 1.7), 245, 245, 240)
+walls_front_dec_mirror_photo_img = MP(TG(0.07, 0.07, 0.2, -0.28, 0.019, 11, 2, -2.55, 1.7), 90, 130, 170)
+walls_front_dec_mirror_sticker = MP(CG(0.04, 0.2, 0.3, 0.0125, 2, -2.55, 1.7), 250, 214, 40)
+walls_front_dec_mirror_sticker_face = MP(union([CG(0.006, 0.185, 0.31, 0.019, 2, -2.55, 1.7), CG(0.006, 0.215, 0.31, 0.019, 2, -2.55, 1.7), TG(0.04, 0.006, 0.2, 0.287, 0.019, 0, 2, -2.55, 1.7)]), 40, 30, 20)
+walls_front_dec_mirror_boa = tube([(-0.36, 2.457, 0.4), (-0.34, 2.448, 0.5), (-0.27, 2.445, 0.54), (-0.17, 2.447, 0.51), (-0.12, 2.452, 0.46), (-0.1, 2.455, 0.38), (-0.12, 2.455, 0.28)], r=0.016) | rot(0, 2, 0) | move(-2.55, 0, 1.7)
+  | mat("df_boa", color=(0.9, 0.35, 0.6), roughness=1.0)
+
+# ======== 2 pennant string above the mirror, five crooked felt pennants ========
+walls_front_dec_pennant_string = tube([(-2.9, 2.47, 2.7), (-2.65, 2.47, 2.635), (-2.5, 2.47, 2.62), (-2.35, 2.47, 2.635), (-2.1, 2.47, 2.7)], r=0.003) | mat("df_twine", color=(0.8, 0.72, 0.5), roughness=1.0)
+def PN(X, Z, a, w, l) = extrude2d([(-w, 0), (w, 0), (0, -l)], -0.002, 0.002) | rot(90, 0, 0) | rot(0, a, 0) | move(X, 2.465, Z)
+walls_front_dec_pennant_red = PN(-2.8, 2.675, 6, 0.06, 0.22) | mat("df_pen_red", color=(0.78, 0.15, 0.15), roughness=1.0)
+walls_front_dec_pennant_yellow = PN(-2.65, 2.63, -5, 0.06, 0.2) | mat("df_pen_yellow", color=(0.94, 0.78, 0.2), roughness=1.0)
+walls_front_dec_pennant_teal = PN(-2.5, 2.615, 10, 0.06, 0.24) | mat("df_pen_teal", color=(0.16, 0.62, 0.58), roughness=1.0)
+walls_front_dec_pennant_purple = PN(-2.35, 2.63, -8, 0.06, 0.18) | mat("df_pen_purple", color=(0.46, 0.24, 0.58), roughness=1.0)
+walls_front_dec_pennant_orange = PN(-2.2, 2.675, 4, 0.06, 0.23) | mat("df_pen_orange", color=(0.92, 0.46, 0.15), roughness=1.0)
+
+# ======== 3 wall shelf (x -2.1..-1.2, z 1.35) with trophies, snow globe, books, medal ========
+walls_front_dec_shelf_board = box(0.9, 0.22, 0.03, at=(-1.65, 2.39, 1.35)) | rot(0, 0, 0) | mat("df_shelf_wood", color=(0.55, 0.38, 0.2), roughness=0.7)
+walls_front_dec_shelf_brackets = union([box(0.025, 0.02, 0.15, at=(-2.0, 2.49, 1.275)), box(0.025, 0.18, 0.02, at=(-2.0, 2.4, 1.325)), box(0.025, 0.02, 0.15, at=(-1.3, 2.49, 1.275)), box(0.025, 0.18, 0.02, at=(-1.3, 2.4, 1.325))])
+  | mat("df_bracket", color=(0.2, 0.2, 0.22), metallic=0.6, roughness=0.4)
+def CUP() = revolve([(0, 0.03), (0.03, 0.03), (0.03, 0.045), (0.012, 0.06), (0.012, 0.11), (0.03, 0.13), (0.045, 0.19), (0.05, 0.25), (0.04, 0.25), (0, 0.23)], segs=24)
+def HND(s) = arc_tube(center=(s * 0.04, 0, 0.18), rx=0.035, rz=0.05, start=-90, end=90, r=0.006)
+def HNDL() = arc_tube(center=(-0.04, 0, 0.18), rx=0.035, rz=0.05, start=90, end=270, r=0.006)
+def TBASE() = box(0.075, 0.075, 0.03, at=(0, 0, 0.015))
+# gold trophy (tall)
+walls_front_dec_trophy_gold_cup = CUP() | move(-2.0, 2.4, 1.365) | mat("df_gold", color=(0.9, 0.7, 0.2), metallic=0.9, roughness=0.25)
+walls_front_dec_trophy_gold_handles = union([HND(1), HNDL()]) | move(-2.0, 2.4, 1.365) | mat("df_gold", color=(0.9, 0.7, 0.2), metallic=0.9, roughness=0.25)
+walls_front_dec_trophy_gold_base = TBASE() | move(-2.0, 2.4, 1.365) | mat("df_trophy_base", color=(0.22, 0.14, 0.09), roughness=0.6)
+# silver trophy (smaller, leaning)
+walls_front_dec_trophy_silver_cup = CUP() | scale(0.75, 0.75, 0.75) | rot(0, 6, 0) | move(-1.85, 2.38, 1.365) | mat("df_silver", color=(0.8, 0.82, 0.86), metallic=0.9, roughness=0.25)
+walls_front_dec_trophy_silver_handles = union([HND(1), HNDL()]) | scale(0.75, 0.75, 0.75) | rot(0, 6, 0) | move(-1.85, 2.38, 1.365) | mat("df_silver", color=(0.8, 0.82, 0.86), metallic=0.9, roughness=0.25)
+walls_front_dec_trophy_silver_base = TBASE() | scale(0.75, 0.75, 0.75) | rot(0, 6, 0) | move(-1.85, 2.38, 1.365) | mat("df_trophy_base", color=(0.22, 0.14, 0.09), roughness=0.6)
+# bronze trophy (medium)
+walls_front_dec_trophy_bronze_cup = CUP() | scale(0.6, 0.6, 0.6) | move(-1.7, 2.4, 1.365) | mat("df_bronze", color=(0.72, 0.45, 0.2), metallic=0.8, roughness=0.3)
+walls_front_dec_trophy_bronze_handles = union([HND(1), HNDL()]) | scale(0.6, 0.6, 0.6) | move(-1.7, 2.4, 1.365) | mat("df_bronze", color=(0.72, 0.45, 0.2), metallic=0.8, roughness=0.3)
+walls_front_dec_trophy_bronze_base = TBASE() | scale(0.6, 0.6, 0.6) | move(-1.7, 2.4, 1.365) | mat("df_trophy_base", color=(0.22, 0.14, 0.09), roughness=0.6)
+# snow globe
+walls_front_dec_snowglobe_glass = sphere(0.055, segs=24) | move(-1.52, 2.39, 1.45) | mat("df_glass", color=(0.8, 0.9, 1.0), alpha=0.28, roughness=0.05)
+walls_front_dec_snowglobe_base = revolve([(0, 0), (0.05, 0), (0.044, 0.03), (0, 0.03)], segs=24) | move(-1.52, 2.39, 1.365) | mat("df_globe_base", color=(0.4, 0.2, 0.12), roughness=0.6)
+walls_front_dec_snowglobe_snow = sphere(0.04, segs=16) | scale(1, 1, 0.3) | move(-1.52, 2.39, 1.402) | mat("df_snow", color=(0.96, 0.97, 1.0), roughness=0.9)
+walls_front_dec_snowglobe_house = box(0.028, 0.028, 0.022, at=(-1.535, 2.39, 1.42)) | mat("df_house", color=(0.85, 0.25, 0.2), roughness=0.8)
+walls_front_dec_snowglobe_tree = cone(0.014, 0.0, 0.04, at=(-1.5, 2.39, 1.43)) | mat("df_tree", color=(0.15, 0.5, 0.25), roughness=0.9)
+# books and medal
+walls_front_dec_shelf_book_a = box(0.15, 0.11, 0.025) | rot(0, 0, 12) | move(-1.3, 2.4, 1.3775) | mat("df_book_a", color=(0.2, 0.35, 0.6), roughness=0.7)
+walls_front_dec_shelf_book_b = box(0.12, 0.09, 0.02) | rot(0, 0, -9) | move(-1.3, 2.4, 1.4) | mat("df_book_b", color=(0.75, 0.3, 0.25), roughness=0.7)
+walls_front_dec_medal_ribbon = box(0.022, 0.008, 0.11, at=(-1.9, 2.275, 1.3)) | mat("df_ribbon", color=(0.75, 0.15, 0.2), roughness=0.8)
+walls_front_dec_medal_disc = cyl(0.03, 0.008, axis=y, at=(-1.9, 2.27, 1.215)) | mat("df_gold", color=(0.9, 0.7, 0.2), metallic=0.9, roughness=0.25)
+
+# ======== 4 movie poster above the shelf (x -1.95..-1.45), tilt 3 ========
+walls_front_dec_poster_movie_base = MP(PG(0.5, 0.7, 0, 0, 0.002, 3, -1.7, 2.3), 22, 26, 52)
+walls_front_dec_poster_movie_planet = MP(CG(0.13, 0, 0.08, 0.007, 3, -1.7, 2.3), 232, 120, 50)
+walls_front_dec_poster_movie_moon = MP(CG(0.04, -0.13, 0.2, 0.012, 3, -1.7, 2.3), 240, 235, 220)
+walls_front_dec_poster_movie_figure = MP(union([PG(0.1, 0.2, 0, -0.12, 0.012, 3, -1.7, 2.3), CG(0.03, 0, -0.005, 0.012, 3, -1.7, 2.3)]), 10, 10, 16)
+walls_front_dec_poster_movie_title = MP(PG(0.4, 0.07, 0, -0.28, 0.007, 3, -1.7, 2.3), 245, 200, 60)
+walls_front_dec_poster_movie_tag = MP(PG(0.28, 0.025, 0, 0.3, 0.007, 3, -1.7, 2.3), 235, 230, 215)
+walls_front_dec_poster_movie_stars = MP(union([PG(0.012, 0.012, -0.18, 0.28, 0.007, 3, -1.7, 2.3), PG(0.012, 0.012, 0.15, 0.2, 0.007, 3, -1.7, 2.3), PG(0.012, 0.012, 0.2, 0.0, 0.007, 3, -1.7, 2.3), PG(0.012, 0.012, -0.2, -0.05, 0.007, 3, -1.7, 2.3)]), 245, 245, 250)
+walls_front_dec_poster_movie_tape = union([TAPE(-0.23, 0.34, 0.012, 40, 3, -1.7, 2.3), TAPE(0.23, 0.34, 0.012, -40, 3, -1.7, 2.3)])
+
+# ======== 5 band poster (x -1.25..-0.85), tilt -5 ========
+walls_front_dec_poster_band_base = MP(PG(0.4, 0.55, 0, 0, 0.002, -5, -1.05, 2.3), 18, 18, 18)
+walls_front_dec_poster_band_top = MP(PG(0.4, 0.09, 0, 0.23, 0.007, -5, -1.05, 2.3), 200, 40, 40)
+walls_front_dec_poster_band_disc = MP(CG(0.1, 0, 0.02, 0.007, -5, -1.05, 2.3), 245, 205, 50)
+walls_front_dec_poster_band_hole = MP(CG(0.025, 0, 0.02, 0.012, -5, -1.05, 2.3), 18, 18, 18)
+walls_front_dec_poster_band_stripe = MP(PG(0.4, 0.04, 0, -0.17, 0.007, -5, -1.05, 2.3), 45, 190, 210)
+walls_front_dec_poster_band_text = MP(union([PG(0.28, 0.03, 0, -0.22, 0.007, -5, -1.05, 2.3), PG(0.2, 0.012, 0, 0.17, 0.012, -5, -1.05, 2.3)]), 235, 232, 220)
+walls_front_dec_poster_band_tape = union([TAPE(-0.18, 0.26, 0.012, 35, -5, -1.05, 2.3), TAPE(0.18, 0.26, 0.012, -35, -5, -1.05, 2.3)])
+
+# ======== 6 calendar with scribbles (x -0.69..-0.31), tilt 4 ========
+walls_front_dec_calendar_page = MP(PG(0.38, 0.5, 0, 0, 0.002, 4, -0.5, 1.85), 245, 240, 225)
+walls_front_dec_calendar_photo_sky = MP(PG(0.34, 0.2, 0, 0.12, 0.007, 4, -0.5, 1.85), 120, 200, 230)
+walls_front_dec_calendar_photo_sun = MP(CG(0.05, -0.08, 0.17, 0.012, 4, -0.5, 1.85), 250, 210, 70)
+walls_front_dec_calendar_photo_wave = MP(PG(0.34, 0.07, 0, 0.055, 0.012, 4, -0.5, 1.85), 30, 90, 150)
+walls_front_dec_calendar_banner = MP(PG(0.38, 0.04, 0, 0, 0.007, 4, -0.5, 1.85), 190, 40, 45)
+walls_front_dec_calendar_hlines = union([box(0.34, 0.002, 0.0015, at=(0, 2.4925, -0.045 - 0.043 * i)) for i in range(6)]) | rot(0, 4, 0) | move(-0.5, 0, 1.85) | mat("df_ink", color=(0.25, 0.25, 0.28), roughness=0.9)
+walls_front_dec_calendar_vlines = union([box(0.0015, 0.002, 0.215, at=(-0.17 + 0.0486 * i, 2.4925, -0.1525)) for i in range(8)]) | rot(0, 4, 0) | move(-0.5, 0, 1.85) | mat("df_ink", color=(0.25, 0.25, 0.28), roughness=0.9)
+walls_front_dec_calendar_circle = torus(0.022, 0.003, segs=16, rings=6) | rot(90, 0, 0) | move(-0.05, 2.4905, -0.1) | rot(0, 4, 0) | move(-0.5, 0, 1.85) | mat("df_red_pen", color=(0.85, 0.1, 0.1), roughness=0.5)
+walls_front_dec_calendar_cross = union([box(0.035, 0.002, 0.004) | rot(0, 45, 0), box(0.035, 0.002, 0.004) | rot(0, -45, 0)]) | move(0.098, 2.4925, -0.145) | rot(0, 4, 0) | move(-0.5, 0, 1.85) | mat("df_red_pen", color=(0.85, 0.1, 0.1), roughness=0.5)
+walls_front_dec_calendar_scribble = union([box(0.05, 0.002, 0.003) | rot(0, 4, 0) | move(-0.1, 2.4925, -0.188), box(0.04, 0.002, 0.003) | rot(0, -6, 0) | move(-0.1, 2.4925, -0.198), box(0.03, 0.002, 0.003) | rot(0, 8, 0) | move(-0.1, 2.4925, -0.208)]) | rot(0, 4, 0) | move(-0.5, 0, 1.85) | mat("df_blue_pen", color=(0.1, 0.2, 0.7), roughness=0.5)
+walls_front_dec_calendar_nail = cyl(0.005, 0.014, axis=y, at=(-0.5, 2.493, 2.11)) | mat("df_nail", color=(0.5, 0.5, 0.52), metallic=0.8, roughness=0.4)
+
+# ======== 7 framed certificate (x 1.67..1.97), tilt -5 ========
+walls_front_dec_cert_frame = box(0.32, 0.03, 0.24, at=(0, 2.485, 0)) | cut(box(0.27, 0.2, 0.19, at=(0, 2.5, 0))) | rot(0, -5, 0) | move(1.82, 0, 2.3) | mat("df_black_frame", color=(0.1, 0.09, 0.09), roughness=0.5)
+walls_front_dec_cert_paper = MP(PG(0.27, 0.19, 0, 0, 0.008, -5, 1.82, 2.3), 238, 230, 200)
+walls_front_dec_cert_lines = MP(union([PG(0.18, 0.012, 0, 0.05, 0.014, -5, 1.82, 2.3), PG(0.14, 0.006, 0, 0.01, 0.014, -5, 1.82, 2.3), PG(0.14, 0.006, 0, -0.01, 0.014, -5, 1.82, 2.3)]), 40, 40, 60)
+walls_front_dec_cert_seal = MP(CG(0.018, 0.08, -0.06, 0.014, -5, 1.82, 2.3), 190, 40, 40)
+walls_front_dec_cert_ribbon = MP(union([TG(0.012, 0.04, 0.075, -0.09, 0.019, 10, -5, 1.82, 2.3), TG(0.012, 0.04, 0.09, -0.09, 0.019, -10, -5, 1.82, 2.3)]), 220, 180, 60)
+
+# ======== 8 basketball hoop above the door (x 0.45..1.05, z 2.3..2.74) ========
+walls_front_dec_hoop_board = box(0.6, 0.02, 0.44, at=(0.75, 2.49, 2.52)) | mat("df_board", color=(0.9, 0.92, 0.95), roughness=0.5)
+walls_front_dec_hoop_square = MP(PG(0.22, 0.15, 0, -0.1, 0.0225, 0, 0.75, 2.52), 200, 40, 40)
+walls_front_dec_hoop_arm = box(0.07, 0.07, 0.02, at=(0.75, 2.46, 2.32)) | mat("df_hoop_orange", color=(0.9, 0.35, 0.12), metallic=0.4, roughness=0.4)
+walls_front_dec_hoop_rim = torus(0.1, 0.008, segs=24, rings=8) | move(0.75, 2.36, 2.32) | mat("df_hoop_orange", color=(0.9, 0.35, 0.12), metallic=0.4, roughness=0.4)
+walls_front_dec_hoop_net = union([tube([(0.75 + 0.1 * cos(2 * pi * i / 8), 2.36 + 0.1 * sin(2 * pi * i / 8), 2.32), (0.75 + 0.06 * cos(2 * pi * i / 8 + 0.4), 2.36 + 0.06 * sin(2 * pi * i / 8 + 0.4), 2.17)], r=0.003) for i in range(8)]) | mat("df_net", color=(0.95, 0.95, 0.95), roughness=1.0)
+
+# ======== 9 coat hooks (x 1.7..2.95, z 1.82) with denim jacket, headphones, backpack ========
+walls_front_dec_rail = box(1.3, 0.03, 0.09) | rot(0, 1.5, 0) | move(2.32, 2.485, 1.82) | mat("df_rail", color=(0.45, 0.3, 0.17), roughness=0.7)
+def HK(x) = tube([(x, 2.47, 1.82), (x, 2.38, 1.82), (x, 2.37, 1.87)], r=0.009)
+walls_front_dec_hooks = union([HK(1.95), HK(2.42), HK(2.75)]) | mat("df_hook", color=(0.75, 0.75, 0.78), metallic=0.9, roughness=0.3)
+# denim jacket: body, hem, collar, sleeves, cuffs, pockets, placket, buttons
+walls_front_dec_jacket_body = box(0.44, 0.08, 0.5) | bevel(all, 0.02, segs=2) | subsurf(1) | move(1.95, 2.4, 1.48) | mat("df_denim", color=(0.25, 0.38, 0.6), roughness=0.9)
+walls_front_dec_jacket_hem = box(0.44, 0.082, 0.04, at=(1.95, 2.4, 1.25)) | mat("df_denim_dark", color=(0.17, 0.27, 0.45), roughness=0.9)
+walls_front_dec_jacket_collar = box(0.3, 0.09, 0.06, at=(1.95, 2.4, 1.74)) | mat("df_cord", color=(0.55, 0.4, 0.24), roughness=1.0)
+walls_front_dec_jacket_sleeve_l = box(0.12, 0.08, 0.45, at=(0, 0, -0.225)) | bevel(all, 0.02, segs=2) | rot(0, 7, 0) | move(1.72, 2.4, 1.7) | mat("df_denim", color=(0.25, 0.38, 0.6), roughness=0.9)
+walls_front_dec_jacket_sleeve_r = box(0.12, 0.08, 0.45, at=(0, 0, -0.225)) | bevel(all, 0.02, segs=2) | rot(0, -4, 0) | move(2.18, 2.4, 1.7) | mat("df_denim", color=(0.25, 0.38, 0.6), roughness=0.9)
+walls_front_dec_jacket_cuffs = union([box(0.13, 0.085, 0.05, at=(0, 0, -0.43)) | rot(0, 7, 0) | move(1.72, 2.4, 1.7), box(0.13, 0.085, 0.05, at=(0, 0, -0.43)) | rot(0, -4, 0) | move(2.18, 2.4, 1.7)]) | mat("df_denim_dark", color=(0.17, 0.27, 0.45), roughness=0.9)
+walls_front_dec_jacket_pockets = union([box(0.09, 0.012, 0.09, at=(1.83, 2.354, 1.6)), box(0.09, 0.012, 0.09, at=(2.07, 2.354, 1.6))]) | mat("df_denim_light", color=(0.33, 0.47, 0.7), roughness=0.9)
+walls_front_dec_jacket_placket = box(0.03, 0.012, 0.46, at=(1.95, 2.355, 1.48)) | mat("df_denim_light", color=(0.33, 0.47, 0.7), roughness=0.9)
+walls_front_dec_jacket_buttons = union([cyl(0.011, 0.008, axis=y, at=(1.95, 2.348, 1.64 - 0.085 * i)) for i in range(5)]) | mat("df_button", color=(0.8, 0.65, 0.3), metallic=0.8, roughness=0.3)
+# headphones
+walls_front_dec_headphones_band = arc_tube(center=(2.42, 2.4, 1.68), rx=0.09, rz=0.13, start=0, end=180, r=0.01) | mat("df_black", color=(0.1, 0.1, 0.11), roughness=0.5)
+walls_front_dec_headphones_cups = union([cyl(0.045, 0.035, axis=x, at=(2.33, 2.4, 1.68)), cyl(0.045, 0.035, axis=x, at=(2.51, 2.4, 1.68))]) | mat("df_cup", color=(0.7, 0.72, 0.76), metallic=0.7, roughness=0.3)
+walls_front_dec_headphones_pads = union([cyl(0.05, 0.012, axis=x, at=(2.3, 2.4, 1.68)), cyl(0.05, 0.012, axis=x, at=(2.54, 2.4, 1.68))]) | mat("df_pad", color=(0.95, 0.45, 0.1), roughness=0.9)
+walls_front_dec_headphones_cable = tube([(2.51, 2.4, 1.64), (2.5, 2.38, 1.5), (2.47, 2.4, 1.4), (2.5, 2.38, 1.3)], r=0.004) | mat("df_black", color=(0.1, 0.1, 0.11), roughness=0.5)
+# backpack
+walls_front_dec_backpack_body = box(0.3, 0.15, 0.42) | bevel(all, 0.03, segs=2) | subsurf(1) | move(2.75, 2.375, 1.5) | mat("df_bp_red", color=(0.72, 0.16, 0.18), roughness=0.8)
+walls_front_dec_backpack_flap = box(0.3, 0.16, 0.05) | bevel(all, 0.012, segs=2) | move(2.75, 2.375, 1.69) | mat("df_bp_dark", color=(0.5, 0.1, 0.12), roughness=0.8)
+walls_front_dec_backpack_pocket = box(0.24, 0.06, 0.17) | bevel(all, 0.015, segs=2) | move(2.75, 2.275, 1.4) | mat("df_bp_dark", color=(0.5, 0.1, 0.12), roughness=0.8)
+walls_front_dec_backpack_zip = box(0.22, 0.004, 0.004, at=(2.75, 2.243, 1.47)) | mat("df_black", color=(0.1, 0.1, 0.11), roughness=0.5)
+walls_front_dec_backpack_loop = tube([(2.71, 2.4, 1.72), (2.72, 2.4, 1.79), (2.78, 2.4, 1.79), (2.79, 2.4, 1.72)], r=0.008) | mat("df_black", color=(0.1, 0.1, 0.11), roughness=0.5)
+walls_front_dec_backpack_strap_l = box(0.04, 0.02, 0.3, at=(0, 0, -0.15)) | rot(0, 8, 0) | move(2.64, 2.31, 1.55) | mat("df_black", color=(0.1, 0.1, 0.11), roughness=0.5)
+walls_front_dec_backpack_strap_r = box(0.04, 0.02, 0.3, at=(0, 0, -0.15)) | rot(0, -6, 0) | move(2.86, 2.31, 1.55) | mat("df_black", color=(0.1, 0.1, 0.11), roughness=0.5)
+walls_front_dec_backpack_patch = cyl(0.035, 0.006, axis=y, at=(2.69, 2.296, 1.6)) | mat("df_patch", color=(0.2, 0.7, 0.7), roughness=0.9)
+walls_front_dec_backpack_keychain = sphere(0.022, segs=12) | move(2.84, 2.24, 1.34) | mat("df_plush", color=(0.98, 0.85, 0.2), roughness=1.0)
+walls_front_dec_backpack_chain = tube([(2.8, 2.245, 1.47), (2.82, 2.24, 1.41), (2.84, 2.24, 1.36)], r=0.003) | mat("df_nail", color=(0.5, 0.5, 0.52), metallic=0.8, roughness=0.4)
+
+# ======== 10 dartboard (x 2.33..2.77, z 2.18..2.62) with darts ========
+walls_front_dec_dartboard_base = cyl(0.22, 0.04, axis=y, at=(2.55, 2.48, 2.4)) | mat("df_dart_black", color=(0.07, 0.07, 0.08), roughness=0.9)
+walls_front_dec_dartboard_cream = cyl(0.18, 0.004, axis=y, at=(2.55, 2.455, 2.4)) | mat("df_dart_cream", color=(0.9, 0.85, 0.7), roughness=0.9)
+walls_front_dec_dartboard_green = cyl(0.13, 0.004, axis=y, at=(2.55, 2.4505, 2.4)) | mat("df_dart_green", color=(0.12, 0.5, 0.25), roughness=0.9)
+walls_front_dec_dartboard_ring = cyl(0.09, 0.004, axis=y, at=(2.55, 2.446, 2.4)) | mat("df_dart_cream", color=(0.9, 0.85, 0.7), roughness=0.9)
+walls_front_dec_dartboard_bull = cyl(0.04, 0.004, axis=y, at=(2.55, 2.4415, 2.4)) | mat("df_dart_red", color=(0.75, 0.12, 0.12), roughness=0.9)
+walls_front_dec_dartboard_spokes = union([box(0.003, 0.003, 0.34) | rot(0, 36 * i, 0) for i in range(5)]) | move(2.55, 2.4365, 2.4) | mat("df_dart_wire", color=(0.7, 0.7, 0.72), metallic=0.8, roughness=0.4)
+walls_front_dec_dart_barrels = union([cyl(0.006, 0.1, axis=y) | rot(8, 0, 5) | move(2.51, 2.4, 2.45), cyl(0.006, 0.1, axis=y) | rot(-6, 0, -4) | move(2.6, 2.4, 2.36), cyl(0.006, 0.1, axis=y) | rot(10, 0, 12) | move(2.84, 2.45, 2.62)]) | mat("df_dart_steel", color=(0.7, 0.72, 0.75), metallic=0.9, roughness=0.3)
+walls_front_dec_dart_flights = union([box(0.035, 0.025, 0.003) | rot(8, 0, 5) | move(2.51, 2.352, 2.46), box(0.035, 0.025, 0.003) | rot(-6, 0, -4) | move(2.6, 2.352, 2.35), box(0.035, 0.025, 0.003) | rot(10, 0, 12) | move(2.84, 2.402, 2.63)]) | mat("df_dart_flight", color=(0.9, 0.2, 0.25), roughness=0.9)
+
+# ======== 11 sticky notes by the switch, glow-in-the-dark stars ========
+walls_front_dec_note_yellow = MP(TG(0.07, 0.07, 0, 0, 0.002, 0, 12, 1.72, 1.38), 250, 224, 80)
+walls_front_dec_note_pink = MP(TG(0.07, 0.07, 0, 0, 0.002, 0, -8, 1.64, 1.2), 240, 140, 180)
+walls_front_dec_stars = union([cyl(0.03, 0.004, axis=y, segs=5) | rot(0, 14 * i, 0) | move(-0.2 + 0.16 * i, 2.497, 2.45 + 0.12 * (i % 2) + 0.05 * i) for i in range(4)]) | mat("df_glow", color=(0.7, 0.95, 0.6), emissive=(0.4, 0.8, 0.3), emissive_strength=0.5, roughness=0.8)
