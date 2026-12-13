@@ -82,6 +82,8 @@ desk_lamp_arm = tube([(2.8, -2.35, 0.76), (2.78, -2.3, 1.0), (2.7, -2.25, 1.1)],
   | mat("desk_lamp", color=(0.1, 0.35, 0.3), roughness=0.4)
 desk_lamp_head = cone(0.07, 0.03, 0.1, rot=(70, 0, 15), at=(2.66, -2.22, 1.1))
   | mat("desk_lamp", color=(0.1, 0.35, 0.3), roughness=0.4)
+desk_lamp_bulb = sphere(0.018, segs=12, rings=8) | move(2.653, -2.193, 1.09)
+  | mat("desk_bulb", color=(1.0, 0.92, 0.65), emissive=(1.0, 0.8, 0.45), emissive_strength=4.0)
 # mug
 desk_mug = cyl(0.04, 0.09, z0=0) | shell(0.006, open_top=true) | add(arc_tube(center=(0.04, 0, 0.045), rx=0.025, rz=0.03, start=-85, end=85, r=0.007)) | move(2.58, -2.28, 0.749)
   | mat("desk_mug", color=(0.9, 0.85, 0.2), roughness=0.4)
