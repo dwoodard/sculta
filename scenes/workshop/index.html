@@ -79,6 +79,7 @@ const scene = new THREE.Scene();
 const skyCanvas = document.createElement("canvas"); skyCanvas.width = 512; skyCanvas.height = 256;
 const skyTex = new THREE.CanvasTexture(skyCanvas); skyTex.colorSpace = THREE.SRGBColorSpace;
 scene.background = skyTex;
+scene.fog = new THREE.FogExp2(0xf3dcc2, 0.026);
 const STARS = Array.from({ length: 140 }, (_, i) => [Math.abs(Math.sin(i * 91.7)) * 512, Math.abs(Math.sin(i * 17.3 + 2)) * 150, 0.25 + Math.abs(Math.sin(i * 5.1)) * 0.5]);
 // Image-based light: soft indoor reflections and fill for every PBR material.
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -605,6 +606,30 @@ function updateBeam() {
   beam.material.uniforms.uColor.value.copy(sun.color);
   beam.material.uniforms.uIntensity.value = Math.max(sun.intensity / 4.2, night > 0.6 ? 0.3 : 0) * 1.5;
 }
+
+// Soft volumetric cone: an open cone whose brightness follows how squarely you look through its wall (bright in
+// the middle, feathered at the silhouette) and fades along its length. Used for lamp, TV and fan-light volumes.
+const CONE_GEO = new THREE.ConeGeometry(1, 1, 40, 1, true);
+function makeCone(color) {
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { uColor: { value: new THREE.Color(color) }, uIntensity: { value: 0 } },
+    vertexShader: "varying float vT; varying vec3 vN, vW; void main(){ vT = 0.5 - position.y; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",
+    fragmentShader: `uniform vec3 uColor; uniform float uIntensity; varying float vT; varying vec3 vN, vW;
+      void main(){
+        float f = abs(dot(normalize(vN), normalize(cameraPosition - vW)));
+        float a = pow(f, 1.6) * pow(clamp(1.0 - vT, 0.0, 1.0), 1.5) * smoothstep(0.0, 0.06, vT);
+        gl_FragColor = vec4(max(uColor * uIntensity * a * 0.5, vec3(0.0)), 1.0);
+      }`,
+  });
+  const mesh = new THREE.Mesh(CONE_GEO, m); mesh.frustumCulled = false; mesh.renderOrder = 6; return mesh;
+}
+const _down = new THREE.Vector3(0, -1, 0);
+function placeCone(mesh, apex, dir, len, radius) {
+  const d = dir.clone().normalize();
+  mesh.scale.set(radius, len, radius); mesh.quaternion.setFromUnitVectors(_down, d); mesh.position.copy(apex).addScaledVector(d, len / 2);
+}
+
 function setupFx() {
   if (fxGroup) scene.remove(fxGroup);
   fxGroup = new THREE.Group(); scene.add(fxGroup);
@@ -634,6 +659,15 @@ function setupFx() {
     sp.position.copy(new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3())); sp.scale.setScalar(size); fxGroup.add(sp); halos.push([sp, key]);
   }
   anims.push(() => { for (const [sp, key] of halos) sp.material.opacity = (toggles[key] === false ? 0 : 1) * (0.12 + 0.55 * lampKnow) * (0.5 + 0.5 * night); });
+
+  // volumetric light cones from the lamps: desk lamp (toward the desk), bedside lamp (up and down), fan light (down)
+  const cones = [];
+  const addCone = (key, apex, dir, len, radius, strength) => { const c = makeCone(0xffc98a); placeCone(c, apex, dir, len, radius); fxGroup.add(c); cones.push([c, key, strength]); };
+  const cen = (n) => { const o = current.getObjectByName(n); return o ? new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()) : null; };
+  const deskB = cen("desk_lamp_bulb"); if (deskB) { const to = new THREE.Vector3(deskB.x - 0.35, 0.75, deskB.z + 0.18).sub(deskB); addCone("deskLamp", deskB, to, to.length() * 1.5, 0.36, 1.1); }
+  const bedL = cen("sleep_lamp_shade"); if (bedL) { addCone("nightLamp", bedL, new THREE.Vector3(0, -1, 0), 0.6, 0.38, 0.9); addCone("nightLamp", bedL, new THREE.Vector3(0, 1, 0), 0.55, 0.32, 0.7); }
+  const fanL = cen("fan_lamp_bulb"); if (fanL) addCone("fanLight", fanL, new THREE.Vector3(0, -1, 0), 1.9, 1.15, 0.8);
+  anims.push(() => { for (const [c, key, k] of cones) c.material.uniforms.uIntensity.value = (toggles[key] === false ? 0 : 1) * k * (0.1 + 1.3 * lampKnow) * (0.55 + 0.9 * night); });
 
   // a warm pool of light on the desk from the desk lamp
   const lampBulb = current.getObjectByName("desk_lamp_bulb");
@@ -736,6 +770,8 @@ function applyTimeOfDay() {
   nightMats.forEach((m) => { m.material.emissiveIntensity = m.base * mix(0.45, 1.5, lampK) * (toggles[m.key] === false ? 0.04 : 1); });
   nightK = 1 + n * 1.2; lampKnow = lampK;
   lightTravel.copy(dir).negate().normalize(); updateBeam();
+  { const fogs = [["#f3dcc2", 0.026], ["#d98a6a", 0.03], ["#0a1030", 0.034]], f0 = fogs[seg ? 0 : 1], f1 = fogs[seg ? 1 : 2];
+    scene.fog.color.copy(C(f0[0]).lerp(C(f1[0]), k)); scene.fog.density = mix(f0[1], f1[1], k); }
   drawSky(n);
 }
 function collectNightMaterials() {
@@ -826,6 +862,8 @@ function setupAnimations() {
     const tvLight = new THREE.PointLight(0x8fb0ff, 1.2, 3.5, 1.6);
     const haze = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x8fb0ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.3 }));
     haze.scale.setScalar(1.3); fxGroup.add(haze);
+    const tvCone = makeCone(0x8fb0ff); fxGroup.add(tvCone);
+    { const c0 = new THREE.Box3().setFromObject(tv).getCenter(new THREE.Vector3()); placeCone(tvCone, c0, new THREE.Vector3(0, -0.18, 1), 2.0, 1.1); }
     tvLight.position.copy(new THREE.Box3().setFromObject(tv).getCenter(new THREE.Vector3())).add(new THREE.Vector3(0, -0.05, 0.35));
     current.add(tvLight);
     anims.push((t, dt) => {
@@ -833,7 +871,8 @@ function setupAnimations() {
       cur.lerp(tgt, 1 - Math.exp(-dt * 14)); flash *= Math.exp(-dt * 9);
       const noise = (0.85 + 0.3 * hash(Math.floor(t * 30))) * (toggles.tv ? 1 : 0.03);
       tv.material.emissive.copy(cur); tv.material.emissiveIntensity = (0.95 + flash * 0.8) * noise;
-      tvLight.color.copy(cur); haze.position.copy(tvLight.position); haze.material.color.copy(cur); haze.material.opacity = (toggles.tv ? 0.16 + flash * 0.12 : 0) * noise; tvLight.intensity = (0.9 + flash * 0.9) * noise * nightK;
+      tvLight.color.copy(cur); haze.position.copy(tvLight.position); haze.material.color.copy(cur); haze.material.opacity = (toggles.tv ? 0.16 + flash * 0.12 : 0) * noise;
+      tvCone.material.uniforms.uColor.value.copy(cur); tvCone.material.uniforms.uIntensity.value = (toggles.tv ? 0.35 + flash * 0.4 : 0) * noise * (0.7 + 0.8 * night); tvLight.intensity = (0.9 + flash * 0.9) * noise * nightK;
     });
   }
   const mon = get("desk_crt_screen");
