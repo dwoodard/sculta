@@ -1,0 +1,110 @@
+# deco: posters, corkboard, string lights (prefix deco_). Walls only.
+# PB: panel on back wall (face y=-2.5). Local origin = poster pivot; rot tilts in-plane, then move to the wall.
+def PB(w, h, dx, dz, y, r, g, b, t, X, Z) = box(w, 0.002, h, at=(dx, y, dz)) | mat("deco_" + r + "_" + g + "_" + b, color=(r / 255, g / 255, b / 255), roughness=0.9) | rot(0, t, 0) | move(X, -2.5, Z)
+# PW: same on the left wall (face x=-3.0). Local x runs toward -y.
+def PW(w, h, dx, dz, y, r, g, b, t, Y, Z) = box(w, 0.002, h, at=(dx, y, dz)) | mat("deco_" + r + "_" + g + "_" + b, color=(r / 255, g / 255, b / 255), roughness=0.9) | rot(0, t, 0) | rot(0, 0, -90) | move(-3.0, Y, Z)
+# CK: item on the corkboard (board center y=-1.55, z=1.5), tilted in its own place
+def CK(w, h, dx, dz, y, r, g, b, t, x, z) = box(w, 0.002, h, at=(dx, y, dz)) | mat("deco_" + r + "_" + g + "_" + b, color=(r / 255, g / 255, b / 255), roughness=0.9) | rot(0, t, 0) | move(x, 0, z) | rot(0, 0, -90) | move(-3.0, -1.55, 1.5)
+def CP(px, pz, r, g, b) = cyl(0.007, 0.006, axis=y, at=(px, 0.019, pz)) | mat("deco_" + r + "_" + g + "_" + b, color=(r / 255, g / 255, b / 255), roughness=0.4) | rot(0, 0, -90) | move(-3.0, -1.55, 1.5)
+
+# ---- 1 band poster (back, black with red/yellow/magenta blocks), tilt 3
+deco_band_base = PB(0.55, 0.8, 0, 0, 0.005, 20, 20, 20, 3, -0.6, 2.1)
+deco_band_a = PB(0.47, 0.13, 0, 0.31, 0.0065, 196, 34, 31, 3, -0.6, 2.1)
+deco_band_b = PB(0.36, 0.06, 0, 0.19, 0.0072, 242, 194, 48, 3, -0.6, 2.1)
+deco_band_c = PB(0.3, 0.3, 0, -0.04, 0.0065, 160, 53, 154, 3, -0.6, 2.1)
+deco_band_d = PB(0.12, 0.12, 0, -0.04, 0.0072, 242, 194, 48, 3, -0.6, 2.1)
+deco_band_e = PB(0.09, 0.16, -0.17, -0.3, 0.0065, 47, 198, 216, 3, -0.6, 2.1)
+deco_band_f = PB(0.09, 0.16, 0.17, -0.3, 0.0072, 47, 198, 216, 3, -0.6, 2.1)
+deco_band_g = PB(0.4, 0.03, 0, -0.36, 0.0065, 232, 228, 216, 3, -0.6, 2.1)
+
+# ---- 2 skateboard poster hanging from its top-left corner (pivot at world x 0.01, z 2.555), tilt -10
+deco_skate_base = PB(0.38, 0.55, 0.19, -0.275, 0.005, 42, 157, 143, -10, 0.01, 2.555)
+deco_skate_a = PB(0.34, 0.06, 0.19, -0.055, 0.0065, 17, 17, 17, -10, 0.01, 2.555)
+deco_skate_b = PB(0.13, 0.4, 0.19, -0.295, 0.0065, 232, 116, 42, -10, 0.01, 2.555)
+deco_skate_c = PB(0.13, 0.1, 0.19, -0.175, 0.0072, 244, 208, 63, -10, 0.01, 2.555)
+deco_skate_d = PB(0.07, 0.07, 0.09, -0.475, 0.0065, 217, 79, 140, -10, 0.01, 2.555)
+deco_skate_e = PB(0.07, 0.07, 0.29, -0.475, 0.0065, 217, 79, 140, -10, 0.01, 2.555)
+deco_skate_f = PB(0.06, 0.2, 0.07, -0.155, 0.0072, 244, 240, 224, -10, 0.01, 2.555)
+
+# ---- 3 world map (back), tilt -1.5
+deco_map_base = PB(1.1, 0.65, 0, 0, 0.005, 46, 91, 154, -1.5, 1.72, 2.12)
+deco_map_a = PB(0.28, 0.22, -0.33, 0.1, 0.0065, 76, 154, 74, -1.5, 1.72, 2.12)
+deco_map_b = PB(0.14, 0.22, -0.25, -0.12, 0.0065, 107, 176, 79, -1.5, 1.72, 2.12)
+deco_map_c = PB(0.2, 0.16, 0, 0.12, 0.0065, 201, 178, 107, -1.5, 1.72, 2.12)
+deco_map_d = PB(0.17, 0.3, 0.05, -0.08, 0.0072, 201, 162, 75, -1.5, 1.72, 2.12)
+deco_map_e = PB(0.3, 0.2, 0.33, 0.1, 0.0065, 76, 154, 74, -1.5, 1.72, 2.12)
+deco_map_f = PB(0.14, 0.1, 0.38, -0.17, 0.0072, 216, 210, 160, -1.5, 1.72, 2.12)
+deco_map_g = PB(1.06, 0.012, 0, 0, 0.0079, 232, 228, 216, -1.5, 1.72, 2.12)
+deco_map_h = PB(1.0, 0.05, 0, -0.27, 0.0065, 17, 17, 17, -1.5, 1.72, 2.12)
+
+# ---- 4 neon abstract (back), overlaps the map edge by 0.002 offsets, tilt 5
+deco_neon_base = PB(0.45, 0.6, 0, 0, 0.011, 13, 13, 20, 5, 2.32, 2.0)
+deco_neon_a = PB(0.2, 0.2, -0.08, 0.15, 0.0125, 255, 47, 160, 5, 2.32, 2.0)
+deco_neon_b = PB(0.18, 0.3, 0.1, 0.0, 0.0132, 37, 230, 230, 5, 2.32, 2.0)
+deco_neon_c = PB(0.2, 0.12, -0.1, -0.17, 0.0125, 182, 255, 42, 5, 2.32, 2.0)
+deco_neon_d = PB(0.36, 0.04, 0, 0.26, 0.0132, 255, 226, 74, 5, 2.32, 2.0)
+deco_neon_e = PB(0.1, 0.1, 0.12, -0.24, 0.0132, 138, 61, 255, 5, 2.32, 2.0)
+
+# ---- 5 sports poster (back), overlaps neon, tilt -6
+deco_sport_base = PB(0.42, 0.62, 0, 0, 0.017, 179, 38, 30, -6, 2.74, 2.1)
+deco_sport_a = PB(0.36, 0.07, 0, 0.24, 0.0185, 242, 242, 242, -6, 2.74, 2.1)
+deco_sport_b = PB(0.1, 0.28, -0.08, 0, 0.0185, 242, 242, 242, -6, 2.74, 2.1)
+deco_sport_c = PB(0.1, 0.28, 0.08, 0, 0.0192, 242, 242, 242, -6, 2.74, 2.1)
+deco_sport_d = PB(0.36, 0.05, 0, -0.24, 0.0185, 17, 17, 17, -6, 2.74, 2.1)
+deco_sport_e = PB(0.36, 0.03, 0, -0.17, 0.0192, 226, 181, 58, -6, 2.74, 2.1)
+
+# ---- 6 movie poster (left wall, y 1.75), tilt 2
+deco_movie_base = PW(0.5, 0.75, 0, 0, 0.005, 23, 35, 63, 2, 1.75, 1.7)
+deco_movie_a = PW(0.42, 0.3, 0, 0, 0.0065, 232, 116, 42, 2, 1.75, 1.7)
+deco_movie_b = PW(0.42, 0.12, 0, -0.05, 0.0072, 240, 165, 44, 2, 1.75, 1.7)
+deco_movie_c = PW(0.1, 0.32, 0, -0.02, 0.0079, 11, 11, 11, 2, 1.75, 1.7)
+deco_movie_d = PW(0.4, 0.07, 0, 0.31, 0.0065, 242, 227, 138, 2, 1.75, 1.7)
+deco_movie_e = PW(0.4, 0.05, 0, -0.3, 0.0065, 196, 34, 31, 2, 1.75, 1.7)
+
+# ---- 7 small band flyer (left wall), pinned by top-left corner, overlaps movie poster, tilt -8
+deco_flyer_base = PW(0.32, 0.45, 0.16, -0.225, 0.012, 107, 47, 142, -8, 1.96, 2.3)
+deco_flyer_a = PW(0.26, 0.1, 0.16, -0.085, 0.0135, 198, 255, 58, -8, 1.96, 2.3)
+deco_flyer_b = PW(0.2, 0.2, 0.16, -0.265, 0.0135, 17, 17, 17, -8, 1.96, 2.3)
+deco_flyer_c = PW(0.26, 0.04, 0.16, -0.405, 0.0135, 198, 255, 58, -8, 1.96, 2.3)
+
+# ---- corkboard (left wall, y -2.0..-1.1, z 1.2..1.8)
+deco_cork_frame = union([box(0.96, 0.016, 0.03, at=(0, 0.012, 0.315)), box(0.96, 0.016, 0.03, at=(0, 0.012, -0.315)), box(0.03, 0.016, 0.66, at=(0.465, 0.012, 0)), box(0.03, 0.016, 0.66, at=(-0.465, 0.012, 0))]) | mat("deco_frame", color=(0.54, 0.35, 0.17), roughness=0.8) | rot(0, 0, -90) | move(-3.0, -1.55, 1.5)
+deco_cork_board = box(0.9, 0.01, 0.6, at=(0, 0.009, 0)) | mat("deco_cork", color=(0.725, 0.545, 0.325), roughness=1.0) | rot(0, 0, -90) | move(-3.0, -1.55, 1.5)
+deco_cork_photo1 = CK(0.18, 0.22, 0, 0, 0.015, 242, 239, 230, -7, -0.30, 0.12)
+deco_cork_photo1_i = CK(0.15, 0.15, 0, 0.015, 0.0165, 75, 127, 184, -7, -0.30, 0.12)
+deco_cork_photo1_j = CK(0.05, 0.05, 0, 0.02, 0.0172, 232, 178, 122, -7, -0.30, 0.12)
+deco_cork_photo2 = CK(0.2, 0.16, 0, 0, 0.015, 242, 239, 230, 5, -0.05, 0.17)
+deco_cork_photo2_i = CK(0.17, 0.11, 0, 0, 0.0165, 122, 163, 90, 5, -0.05, 0.17)
+deco_cork_photo2_j = CK(0.05, 0.07, 0.03, 0, 0.0172, 196, 106, 58, 5, -0.05, 0.17)
+deco_cork_photo3 = CK(0.16, 0.22, 0, 0, 0.015, 242, 239, 230, 11, 0.28, 0.08)
+deco_cork_photo3_i = CK(0.13, 0.14, 0, 0.015, 0.0165, 176, 90, 138, 11, 0.28, 0.08)
+deco_cork_photo4 = CK(0.2, 0.15, 0, 0, 0.015, 242, 239, 230, -4, -0.28, -0.13)
+deco_cork_photo4_i = CK(0.17, 0.11, 0, 0, 0.0165, 217, 138, 58, -4, -0.28, -0.13)
+deco_cork_stub1 = CK(0.1, 0.05, 0, 0, 0.0155, 240, 138, 58, 14, 0.05, -0.12)
+deco_cork_stub1_i = CK(0.07, 0.008, 0, 0, 0.017, 90, 42, 16, 14, 0.05, -0.12)
+deco_cork_stub2 = CK(0.09, 0.045, 0, 0, 0.0155, 232, 74, 138, -18, 0.14, -0.2)
+deco_cork_stub2_i = CK(0.06, 0.008, 0, 0, 0.017, 74, 16, 48, -18, 0.14, -0.2)
+deco_cork_stub3 = CK(0.1, 0.045, 0, 0, 0.0155, 79, 195, 217, 9, -0.06, -0.22)
+deco_cork_stub3_i = CK(0.07, 0.008, 0, 0, 0.017, 16, 48, 58, 9, -0.06, -0.22)
+deco_cork_note1 = CK(0.12, 0.12, 0, 0, 0.0155, 247, 228, 99, -6, 0.3, -0.1)
+deco_cork_note1_i = CK(0.09, 0.008, 0, 0.02, 0.017, 51, 51, 51, -6, 0.3, -0.1)
+deco_cork_note1_j = CK(0.06, 0.008, 0, -0.01, 0.017, 51, 51, 51, -6, 0.3, -0.1)
+deco_cork_note2 = CK(0.1, 0.14, 0, 0, 0.0155, 242, 161, 196, 16, -0.02, -0.02)
+deco_cork_note2_i = CK(0.07, 0.008, 0, 0.03, 0.017, 51, 51, 51, 16, -0.02, -0.02)
+deco_cork_note2_j = CK(0.07, 0.008, 0, 0.01, 0.017, 51, 51, 51, 16, -0.02, -0.02)
+deco_cork_note3 = CK(0.1, 0.09, 0, 0, 0.015, 158, 224, 122, -12, 0.38, 0.2)
+deco_cork_card1 = CK(0.1, 0.14, 0, 0, 0.0158, 242, 242, 242, 20, -0.4, 0.0)
+deco_cork_card1_i = CK(0.07, 0.1, 0, 0, 0.0172, 196, 34, 31, 20, -0.4, 0.0)
+deco_cork_pin_a = CP(-0.30, 0.205, 208, 40, 40)
+deco_cork_pin_b = CP(-0.05, 0.245, 47, 168, 79)
+deco_cork_pin_c = CP(0.26, 0.19, 43, 95, 208)
+deco_cork_pin_d = CP(-0.28, -0.06, 242, 194, 48)
+deco_cork_pin_e = CP(0.3, -0.04, 208, 40, 40)
+deco_cork_pin_f = CP(-0.02, 0.05, 47, 168, 79)
+
+# ---- string lights along z~2.86: wire sags between hooks every 8 samples, warm bulbs hang below
+def deco_sg(i) = 2.86 - 0.36 * (i % 8) / 8 * (1 - (i % 8) / 8)
+deco_wire_back = tube([(-2.97 + i * 0.10661, -2.465, deco_sg(i)) for i in range(57)], r=0.004) | mat("deco_wire", color=(0.1, 0.25, 0.12), roughness=0.7)
+deco_bulbs_back = [sphere(0.016, segs=8, rings=6, at=(-2.97 + (8 * floor(k / 3) + 2 * (k % 3) + 2) * 0.10661, -2.465, deco_sg(8 * floor(k / 3) + 2 * (k % 3) + 2) - 0.025)) for k in range(21)] | mat("deco_bulb", color=(1.0, 0.82, 0.5), emissive=(1.0, 0.72, 0.35), emissive_strength=3.0, roughness=0.3)
+deco_wire_left = tube([(-2.965, 2.45 - i * 0.1536, deco_sg(i)) for i in range(33)], r=0.004) | mat("deco_wire", color=(0.1, 0.25, 0.12), roughness=0.7)
+deco_bulbs_left = [sphere(0.016, segs=8, rings=6, at=(-2.965, 2.45 - (8 * floor(k / 3) + 2 * (k % 3) + 2) * 0.1536, deco_sg(8 * floor(k / 3) + 2 * (k % 3) + 2) - 0.025)) for k in range(12)] | mat("deco_bulb", color=(1.0, 0.82, 0.5), emissive=(1.0, 0.72, 0.35), emissive_strength=3.0, roughness=0.3)
