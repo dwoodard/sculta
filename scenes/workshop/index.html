@@ -701,16 +701,20 @@ function setupFx() {
 // ---- Camera tour: a slow glide through close-ups of the room. Any click, drag, scroll or key stops it. --------
 const roomPt = (x, y, z) => new THREE.Vector3(x, z, -y);   // room coordinates -> glTF/Three
 const SHOTS = [
-  ["The room",            [5.5, 5.0, 3.6],  [-0.3, -0.8, 1.0], 7000],
-  ["At the computer",     [3.0, -0.1, 1.55],[2.0, -1.65, 1.0],  8000],
-  ["TV and console",      [1.5, 0.8, 0.9],  [-0.2, -2.0, 0.45], 8000],
-  ["Bed and nightstand",  [-0.3, 0.7, 1.3], [-2.4, -1.3, 0.6],  8000],
-  ["Bookshelf and lava lamp", [-0.6, 1.7, 1.3], [-2.8, 0.7, 0.95], 8000],
-  ["The window",          [-1.1, 0.5, 1.6], [-6.0, 0.5, 1.7],   8000],
-  ["Fan and string lights", [1.6, 1.9, 1.3], [0.0, 0.6, 2.5],   8000],
-  ["Guitar corner",       [3.5, 2.7, 1.3],  [2.3, 1.1, 0.45],   8000],
-  ["Floor clutter",       [1.9, 2.5, 0.95], [-0.5, 0.9, 0.1],   8000],
+  ["The room",              [2.6, 2.1, 2.3],   [-1.5, -1.5, 0.9],  7000],
+  ["At the computer",       [0.2, 0.6, 1.5],   [2.0, -1.65, 1.0],  8000],
+  ["TV and console",        [2.3, 1.3, 1.25],  [-0.2, -2.0, 0.45], 8000],
+  ["Bed and the cat",       [0.0, 0.7, 1.45],  [-2.4, -1.3, 0.6],  8000],
+  ["Bookshelf and lava lamp", [0.3, 2.0, 1.4], [-2.8, 0.7, 0.95],  8000],
+  ["The window",            [0.5, 0.5, 1.6],   [-6.0, 0.5, 1.7],   8000],
+  ["Fan and string lights", [1.8, 1.8, 1.3],   [0.0, 0.6, 2.5],    8000],
+  ["Guitar corner",         [0.0, 0.3, 1.4],   [2.3, 1.1, 0.5],    8000],
+  ["Floor clutter",         [1.9, 2.1, 1.0],   [-0.5, 0.9, 0.1],   8000],
+  ["The door",              [-0.8, -1.2, 1.5], [0.8, 2.5, 1.3],    8000],
+  ["Right wall",            [-0.8, 0.0, 1.6],  [3.0, 0.5, 1.5],    8000],
 ];
+// keep every camera position inside the room (walls at x -3.0..3.0, y -2.5..2.5, floor 0, ceiling 3.0)
+for (const sh of SHOTS) { sh[1] = [Math.min(2.8, Math.max(-2.8, sh[1][0])), Math.min(2.35, Math.max(-2.35, sh[1][1])), Math.min(2.75, Math.max(0.35, sh[1][2]))]; }
 let touring = false, tourIdx = 0, tourTimer = null;
 const tourBtn = document.getElementById("tour");
 function tourStep() {
@@ -734,19 +738,30 @@ if (new URLSearchParams(location.search).has("tour")) setTimeout(() => setTour(t
 
 // ---- Cutaway walls: the front and right walls (and everything mounted on them) disappear while the camera is
 // outside them, so you can always look into the room, and come back as soon as the camera is inside. ---------
-let cutFront = [], cutRight = [];
+let cutFront = [], cutRight = [], cutCeiling = [], ceilProxy = null, ceilHidden = false;
 function collectCutaway() {
-  cutFront = []; cutRight = [];
+  cutFront = []; cutRight = []; cutCeiling = []; ceilProxy = null;
   current.traverse((o) => {
     if (!o.isMesh) return;
     if (/^wall_front$|^walls_front_/.test(o.name)) cutFront.push(o);
     else if (/^wall_right$|^walls_right_/.test(o.name)) cutRight.push(o);
+    else if (/^ceiling$|^ceiling_/.test(o.name)) cutCeiling.push(o);
   });
+  // While the ceiling is hidden (camera above it) a shadow-only copy keeps blocking the sun, so the lighting does not jump.
+  const slab = cutCeiling.find((o) => o.name === "ceiling");
+  if (slab) {
+    ceilProxy = new THREE.Mesh(slab.geometry, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true }));
+    ceilProxy.position.copy(slab.position); ceilProxy.quaternion.copy(slab.quaternion); ceilProxy.scale.copy(slab.scale);
+    ceilProxy.castShadow = true; ceilProxy.receiveShadow = false; ceilProxy.visible = false; slab.parent.add(ceilProxy);
+  }
 }
 function updateCutaway() {
   const hideFront = camera.position.z < -2.62, hideRight = camera.position.x > 3.12;   // three coords: front wall at z = -2.5, right wall at x = 3.0
   for (const o of cutFront) o.visible = !hideFront;
   for (const o of cutRight) o.visible = !hideRight;
+  ceilHidden = camera.position.y > 3.15;
+  for (const o of cutCeiling) o.visible = !ceilHidden;
+  if (ceilProxy) ceilProxy.visible = ceilHidden;
 }
 
 // ---- Day / night --------------------------------------------------------------------------------------
@@ -1092,7 +1107,7 @@ renderer.setAnimationLoop((now) => {
   stepAnim(now); controls.update();
   if (realistic) {
     renderPass.camera = camera; gtao.camera = camera; bokeh.camera = camera;
-    bokeh.enabled = dofOn && camera === persp;
+    bokeh.enabled = dofOn && camera === persp && !ceilHidden;
     if (bokeh.enabled) bokeh.uniforms.focus.value = camera.position.distanceTo(controls.target);
     composer.render();
   }
