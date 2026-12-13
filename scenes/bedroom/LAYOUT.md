@@ -42,3 +42,11 @@ Batch 1 modules (sleep_, tv_, desk_, deco_) are merged into feature/bedroom-scen
 | modules/music.sp | music_ | x 1.7..2.9, y 0.5..1.7: an electric guitar leaning on an amp, a basketball, a small trophy and a shoebox on the floor |
 
 Extra rules for batch 2: build every object at the origin, then rot/scale, then move into place (rot and scale act about the world origin). Keep every part inside its zone with 0.05 m margin. Output goes to /tmp/sculta-sessions/<name>-out, not elsewhere. Run the build exactly as `scenes/bedroom/build.sh /tmp/sculta-sessions/<name>-out <module>` with no cd, pipes or chaining, so the permission rule matches. `sculta render` drops thin 4 mm offsets at close range or head-on angles, so judge flat things from the iso camera.
+
+
+## Batch 3: backyard (seen through the window)
+| Module file | Prefix | Zone |
+|---|---|---|
+| modules/backyard.sp | yard_ | Outside the left wall: x -3.2..-30, y -14..14. The lawn top is z 0 (floor level). Nothing may touch or cross x -3.15 (the outer face of the left wall is x -3.1). Keep the window view (x < -3.2, y -0.3..1.3, z 1.1..2.3, looking toward -x) readable: do not put a tall object right against the wall in front of it. |
+
+The window camera is cams/window.json (eye inside the room, looking out the window). build.sh renders it as OUT/window.png: judge the backyard from that image. Bright, saturated, storybook colors. A 90s suburban backyard: lawn, a wooden privacy fence about 12 m out (x about -15, 1.8 m high), trees whose crowns rise above the fence, a garden shed, a trampoline, a barbecue grill, a basketball hoop, flower beds, a garden hose, distant neighbor rooftops beyond the fence. Part names all start with yard_. Keep under 150 parts.
