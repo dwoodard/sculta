@@ -18,6 +18,8 @@
   #views button:first-child { margin-left: 6px; border-radius: 6px 0 0 6px; }
   #views button:last-child { border-radius: 0 6px 6px 0; }
   #info { position: fixed; left: 12px; bottom: 10px; font-size: 12px; color: #ccd; background: #1d2027c8; padding: 6px 10px; border-radius: 6px; transition: opacity .4s; }
+  #hud { position: fixed; right: 14px; bottom: 10px; font: 600 15px ui-monospace, monospace; color: #fff; background: #1d2027c8; padding: 6px 12px; border-radius: 6px; }
+  #hud:empty { display: none; }
   body.idle #bar, body.idle #info { opacity: 0; pointer-events: none; }
   body.idle canvas { cursor: none; }
 </style>
@@ -30,6 +32,7 @@
   <button id="night">Night</button>
   <button id="rider">Rider</button>
   <button id="ride">Ride</button>
+  <button id="auto" title="A/D/W/S take over">Auto</button>
   <label>Speed <input id="speed" type="range" min="0" max="40" step="0.5" value="12"></label>
   <span id="views">View
     <button data-view="three" title="1">¾</button><button data-view="front" title="2">Front</button><button data-view="side" title="3">Side</button><button data-view="rear" title="4">Rear</button><button data-view="top" title="5">Top</button><button data-view="eye" title="6">Rider's eye</button>
@@ -46,6 +49,7 @@
   <button id="fs">Full screen ↵</button>
 </div>
 <div id="info">Drag to orbit · scroll to zoom · right-drag to pan</div>
+<div id="hud"></div>
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -77,7 +81,7 @@ key.position.set(3, 6, 4); key.castShadow = true; key.shadow.mapSize.set(2048, 2
 Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 20 });
 key.shadow.bias = -0.0003; key.shadow.normalBias = 0.02; key.shadow.radius = 4;
 const rim = new THREE.DirectionalLight(0xffb7a0, 1.2); rim.position.set(-4, 3, -3);
-scene.add(hemi, key, rim);
+scene.add(hemi, key, rim, key.target);   // key light and its shadow box follow the bike
 
 // floor: concrete with painted lane lines, scrolls under the bike in ride mode
 const floorTex = (() => {
@@ -112,6 +116,10 @@ const ledGlow = new THREE.PointLight(0x3060ff, 0, 1.4, 1.5);
 const lampMats = [];
 const wheels = [];
 
+// vehicle moves and yaws over the ground; leanGroup rolls bike + rider together about the tyre contact line (y = 0)
+const vehicle = new THREE.Group(), leanGroup = new THREE.Group(); vehicle.add(leanGroup); scene.add(vehicle);
+let steerPivot = null;   // front wheel turns about a vertical axis through the front axle
+
 // split a mesh that holds both wheels into a front and a rear mesh, each parented to a pivot at its axle
 function splitWheels(mesh, pivots) {
   const geo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
@@ -125,7 +133,7 @@ function splitWheels(mesh, pivots) {
       tris.forEach((t, i) => { for (let k = 0; k < 3 * n; k++) out[i * 3 * n + k] = src.array[t * n + k]; });
       g.setAttribute(a, new THREE.BufferAttribute(out, n, src.normalized));
     }
-    const p = pivots[side]; g.translate(-p.position.x, -p.position.y, 0);
+    const p = pivots[side], ax = p.userData.axle; g.translate(-ax.x, -ax.y, 0);
     const m = new THREE.Mesh(g, mesh.material); m.name = mesh.name + "_" + side; m.castShadow = m.receiveShadow = true;
     p.add(m);
   }
@@ -135,8 +143,10 @@ function splitWheels(mesh, pivots) {
 new GLTFLoader().load("halcyon.glb", (gltf) => {
   const bike = gltf.scene; let tris = 0;
   const pivots = { front: new THREE.Group(), rear: new THREE.Group() };
-  pivots.front.position.set(AXLE_X, WHEEL_R, 0); pivots.rear.position.set(-AXLE_X, WHEEL_R, 0);
-  bike.add(pivots.front, pivots.rear); wheels.push(pivots.front, pivots.rear);
+  pivots.front.userData.axle = new THREE.Vector2(AXLE_X, WHEEL_R); pivots.rear.userData.axle = new THREE.Vector2(-AXLE_X, WHEEL_R);
+  steerPivot = new THREE.Group(); steerPivot.position.set(AXLE_X, 0, 0); bike.add(steerPivot);
+  pivots.front.position.set(0, WHEEL_R, 0); steerPivot.add(pivots.front);
+  pivots.rear.position.set(-AXLE_X, WHEEL_R, 0); bike.add(pivots.rear); wheels.push(pivots.front, pivots.rear);
   const spinning = [];
   bike.traverse((o) => {
     if (!o.isMesh) return;
@@ -154,7 +164,7 @@ new GLTFLoader().load("halcyon.glb", (gltf) => {
     if (o.name === "leds") { ledGlow.position.copy(new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3())); bike.add(ledGlow); }
   });
   for (const o of spinning) splitWheels(o, pivots);
-  scene.add(bike);
+  leanGroup.add(bike);
   document.getElementById("info").textContent += ` · ${Math.round(tris / 1000)}k triangles`;
   setNight(night);
 }, undefined, (e) => { document.getElementById("info").textContent = "Could not load halcyon.glb: " + (e.message || e) + " (serve this folder over http)"; });
@@ -162,7 +172,8 @@ new GLTFLoader().load("halcyon.glb", (gltf) => {
 // ---- UI -----------------------------------------------------------------------------------------------------------------
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-let night = params.has("night"), riding = params.has("ride");
+let night = params.has("night"), riding = params.has("ride"), auto = !params.has("still");
+if (auto) riding = true;
 
 function setNight(on) {
   night = on; $("night").classList.toggle("on", on);
@@ -176,13 +187,15 @@ function setNight(on) {
   for (const m of lampMats) m.emissiveIntensity = m.userData.dayE * (on ? 1.6 : 1);
 }
 $("night").onclick = () => setNight(!night);
-$("ride").onclick = () => { riding = !riding; $("ride").classList.toggle("on", riding); };
+$("ride").onclick = () => { riding = !riding; $("ride").classList.toggle("on", riding); if (!riding) setAuto(false); };
+function setAuto(on) { auto = on; $("auto").classList.toggle("on", on); if (on && !riding) $("ride").click(); autoT = 0; }
+$("auto").onclick = () => setAuto(!auto);
 $("ride").classList.toggle("on", riding);
 $("orbit").onclick = () => { controls.autoRotate = !controls.autoRotate; $("orbit").classList.toggle("on", controls.autoRotate); };
 setNight(night);
 
 // rider: separate GLB (bike parts deleted at export) so the bike file stays rider-free
-const riderGroup = new THREE.Group(); riderGroup.visible = !params.has("norider"); scene.add(riderGroup);
+const riderGroup = new THREE.Group(); riderGroup.visible = !params.has("norider"); leanGroup.add(riderGroup);
 $("rider").classList.toggle("on", riderGroup.visible);
 $("rider").onclick = () => { riderGroup.visible = !riderGroup.visible; $("rider").classList.toggle("on", riderGroup.visible); if (rig && !riderGroup.visible) setRig(false); };
 
@@ -237,16 +250,19 @@ const VIEWS = {
   eye:   { pos: [0.48, 1.05, 0],   target: [2.6, 0.55, 0], fov: 62 },   // refined from the rider's head once rider.glb loads
 };
 const viewKeys = Object.keys(VIEWS);
-let fly = null, viewFov = BASE_FOV;   // fly: { fromPos, fromTarget, toPos, toTarget, t }
+const DRIVE = { w: "up", W: "up", ArrowUp: "up", s: "down", S: "down", ArrowDown: "down", a: "left", A: "left", ArrowLeft: "left", d: "right", D: "right", ArrowRight: "right" };
+const held = { up: false, down: false, left: false, right: false };
+let fly = null, viewFov = BASE_FOV, eyeLock = false;   // fly: { frame, fromPos, fromTarget, toPos, toTarget, t } in frame-local coords
 function setView(name) {
   const v = VIEWS[name]; if (!v) return;
   setChase(false);
-  fly = { fromPos: camera.position.clone(), fromTarget: controls.target.clone(), toPos: new THREE.Vector3(...v.pos), toTarget: new THREE.Vector3(...v.target), t: 0 };
+  const frame = name === "eye" ? leanGroup : vehicle; frame.updateWorldMatrix(true, false); eyeLock = false;
+  fly = { frame, eye: name === "eye", fromPos: frame.worldToLocal(camera.position.clone()), fromTarget: frame.worldToLocal(controls.target.clone()), toPos: new THREE.Vector3(...v.pos), toTarget: new THREE.Vector3(...v.target), t: 0 };
   controls.minDistance = name === "eye" ? 0.5 : 1; viewFov = v.fov || BASE_FOV;
   for (const b of document.querySelectorAll("#views button")) b.classList.toggle("on", b.dataset.view === name);
 }
 for (const b of document.querySelectorAll("#views button")) b.onclick = () => setView(b.dataset.view);
-controls.addEventListener("start", () => { fly = null; for (const b of document.querySelectorAll("#views button")) b.classList.remove("on"); });
+controls.addEventListener("start", () => { fly = null; eyeLock = false; for (const b of document.querySelectorAll("#views button")) b.classList.remove("on"); });
 
 // ---- chase camera: sits behind the bike, drops back under acceleration, pulls out and widens with speed, buzzes at pace
 let chase = false;
@@ -254,8 +270,8 @@ const chasePos = new THREE.Vector3(), chaseLook = new THREE.Vector3(0.8, 0.75, 0
 function setChase(on) {
   if (on === chase) return;
   chase = on; controls.enabled = !on; $("chase").classList.toggle("on", on);
-  if (on) { fly = null; viewFov = BASE_FOV; chasePos.copy(camera.position); for (const b of document.querySelectorAll("#views button")) b.classList.remove("on"); }
-  else controls.target.copy(chaseLook);
+  if (on) { fly = null; eyeLock = false; viewFov = BASE_FOV; chasePos.copy(camera.position); for (const b of document.querySelectorAll("#views button")) b.classList.remove("on"); }
+  else { controls.target.copy(vehicle.localToWorld(chaseLook.clone())); camera.up.set(0, 1, 0); }
 }
 $("chase").onclick = () => chase ? setView("three") : setChase(true);
 
@@ -265,40 +281,90 @@ addEventListener("keydown", (e) => {
   if (e.key === "c" || e.key === "C") $("chase").click();
   if (e.key === "r" || e.key === "R") $("rig").click();
   if (e.key === " ") { e.preventDefault(); $("ride").click(); }
+  if (DRIVE[e.key] !== undefined) { e.preventDefault(); held[DRIVE[e.key]] = true; if (auto) setAuto(false); if (DRIVE[e.key] === "up" && !riding) $("ride").click(); }
 });
+addEventListener("keyup", (e) => { if (DRIVE[e.key] !== undefined) held[DRIVE[e.key]] = false; });
+addEventListener("blur", () => { for (const k in held) held[k] = false; });
 document.addEventListener("click", (e) => e.target.closest("button")?.blur());   // keep Space/Enter for the shortcuts
-document.getElementById("info").textContent = "Drag to orbit · scroll to zoom · right-drag to pan · 1–6 views · C chase · R rig · Space ride";
+document.getElementById("info").textContent = "Drag to orbit · scroll to zoom · right-drag to pan · 1–6 views · C chase · R rig · Space ride · W/S throttle · A/D steer (takes over from Auto)";
 if (params.has("chase")) setChase(true); else if (params.get("view")) setView(params.get("view"));
 
-// ride: speed eases toward the slider value (m/s), wheels roll without slipping, floor scrolls backward
-let v = 0, lag = 0;
+// ride: speed eases toward the slider value (m/s); W/S move the slider. Steering sets a lean target, the lean sets the
+// turn: curvature k = tan(lean) * g / v^2 (capped at a 3 m radius), so the bike leans first and then carves.
+let v = 0, lag = 0, steer = 0, roll = 0, heading = 0, autoT = 0;
+// autopilot: a looping 28 s ride as keyframes [time s, steer -1..1 (+ = right), speed m/s, rider glance deg]
+// corners are taken at 9-12 m/s so the 40-45 degree leans carve 15-20 m radius turns you can see
+const ROUTE = [[0, 0, 14, 0], [1.2, 0, 16, 55], [2.4, 0, 20, 0], [4.5, 0, 22, 0], [6, 0, 11, 0], [7, 0.95, 11, 0], [11, 0.95, 12, 0],
+  [12.2, -1, 9, 0], [13.6, 1, 9, 0], [15, -0.9, 11, 0], [19, -0.9, 12, 0], [20.5, 0, 22, 0], [24, 0, 24, 0], [26.5, 0, 13, -45], [28, 0, 14, 0]];
+function route(t) {
+  t %= ROUTE[ROUTE.length - 1][0]; let i = 0; while (ROUTE[i + 1][0] <= t) i++;
+  const a = ROUTE[i], b = ROUTE[i + 1], u = (t - a[0]) / (b[0] - a[0]), e = u * u * (3 - 2 * u);
+  return { steer: a[1] + (b[1] - a[1]) * e, speed: a[2] + (b[2] - a[2]) * e, glance: a[3] + (b[3] - a[3]) * e };
+}
+$("auto").classList.toggle("on", auto);
+let riderTuck = 0;
+const G = 9.81, MAX_LEAN = THREE.MathUtils.degToRad(45), MAX_STEER = THREE.MathUtils.degToRad(10);
+const prevPos = new THREE.Vector3(), delta = new THREE.Vector3(), KEY_OFFSET = new THREE.Vector3(3, 6, 4);
 const clock = new THREE.Clock(), ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05), time = clock.elapsedTime;
+  let steerIn = (held.right ? 1 : 0) - (held.left ? 1 : 0), glance = 0, lookAhead = steerIn;
+  if (auto) {
+    autoT += dt; const r = route(autoT), ahead = route(autoT + 0.8);   // the rider looks where the bike will be in 0.8 s
+    steerIn = r.steer; $("speed").value = r.speed; glance = r.glance; lookAhead = ahead.steer;
+  }
+  if (held.up || held.down) $("speed").value = THREE.MathUtils.clamp(+$("speed").value + (held.up ? 10 : -16) * dt, 0, 40);
   const target = riding ? +$("speed").value : 0;
   const dv = (target - v) * Math.min(1, dt * 1.5); v += dv;
   for (const w of wheels) w.rotation.z -= (v / WHEEL_R) * dt;
-  floorTex.offset.x = (floorTex.offset.x + (v * dt) / TILE) % 1;
+
+  steer += (steerIn - steer) * Math.min(1, dt * 3);
+  roll += (steer * MAX_LEAN * Math.min(1, v / 8) - roll) * Math.min(1, dt * 2.5);
+  // the turn comes from the lean: bike roll plus a quarter of the rider's body lean (hanging off moves the combined centre of mass)
+  const riderLean = THREE.MathUtils.degToRad((rig ? rig.pose.lean : 0) + THREE.MathUtils.radToDeg(roll) * 0.35);
+  const effLean = THREE.MathUtils.clamp(roll + riderLean * 0.25, -1.2, 1.2);
+  const k = v > 0.3 ? Math.sign(effLean) * Math.min(Math.tan(Math.abs(effLean)) * G / (v * v), 1 / 3) : 0;
+  heading -= v * k * dt;   // leaning right (+roll, toward +z) turns right
+  prevPos.copy(vehicle.position);
+  vehicle.position.x += Math.cos(heading) * v * dt; vehicle.position.z -= Math.sin(heading) * v * dt;
+  vehicle.rotation.y = heading; leanGroup.rotation.x = roll;
+  if (steerPivot) steerPivot.rotation.y = -THREE.MathUtils.lerp(steer * MAX_STEER, THREE.MathUtils.clamp(Math.atan(1.8 * k), -MAX_STEER, MAX_STEER), Math.min(1, v / 3));
+  vehicle.updateMatrixWorld(true);
+  delta.subVectors(vehicle.position, prevPos);
+
+  // the floor recentres under the bike with a world-locked texture; the key light's shadow box follows too
+  floor.position.set(vehicle.position.x, 0, vehicle.position.z);
+  floorTex.offset.set((vehicle.position.x / TILE) % 1, (-vehicle.position.z / TILE) % 1);
+  key.position.copy(vehicle.position).add(KEY_OFFSET); key.target.position.copy(vehicle.position);
 
   let fov = viewFov;
   if (chase) {
     const accel = dv / Math.max(dt, 1e-3);
     lag += (THREE.MathUtils.clamp(accel * 0.06, -0.6, 0.9) - lag) * Math.min(1, dt * 2.5);
     const back = 3.6 + v * 0.025 + lag, buzz = Math.min(v / 40, 1) * 0.012;
-    const want = new THREE.Vector3(-back, 1.35 + v * 0.006 + Math.sin(time * 23) * buzz, Math.sin(time * 0.6) * 0.25 + Math.sin(time * 17) * buzz);
-    chasePos.lerp(want, Math.min(1, dt * 3));
-    camera.position.copy(chasePos); camera.lookAt(chaseLook);
+    const want = vehicle.localToWorld(new THREE.Vector3(-back, 1.35 + v * 0.006 + Math.sin(time * 23) * buzz, Math.sin(time * 0.6) * 0.25 + Math.sin(time * 17) * buzz));
+    chasePos.add(delta).lerp(want, Math.min(1, dt * 3));   // carried with the bike, then eased toward the slot behind it
+    camera.position.copy(chasePos); camera.up.set(0, 1, 0); camera.lookAt(vehicle.localToWorld(chaseLook.clone()));
+    camera.rotateZ(-roll * 0.3);   // bank a little with the bike
     fov = BASE_FOV + Math.min(v, 40) * 0.55;
   } else {
     if (fly) {
-      fly.t = Math.min(1, fly.t + dt / 0.9); const k = ease(fly.t);
-      camera.position.lerpVectors(fly.fromPos, fly.toPos, k); controls.target.lerpVectors(fly.fromTarget, fly.toTarget, k);
-      if (fly.t >= 1) fly = null;
-    }
+      fly.t = Math.min(1, fly.t + dt / 0.9); const e = ease(fly.t);
+      camera.position.lerpVectors(fly.fromPos, fly.toPos, e); controls.target.lerpVectors(fly.fromTarget, fly.toTarget, e);
+      fly.frame.localToWorld(camera.position); fly.frame.localToWorld(controls.target);
+      if (fly.t >= 1) { eyeLock = fly.eye; fly = null; }
+    } else if (eyeLock) {
+      camera.position.set(...VIEWS.eye.pos); controls.target.set(...VIEWS.eye.target);
+      leanGroup.localToWorld(camera.position); leanGroup.localToWorld(controls.target);
+    } else { camera.position.add(delta); controls.target.add(delta); }   // orbit views travel with the bike
     controls.update();
   }
-  if (rig) rig.update(time, v);
+  // rider: hangs off into the lean, looks into the corner ahead of the bike, tucks on the gas and sits up on the brakes
+  const accelNow = dv / Math.max(dt, 1e-3);
+  riderTuck += (THREE.MathUtils.clamp(accelNow * 1.5, -8, 5) - riderTuck) * Math.min(1, dt * 2);
+  if (rig) rig.update(time, v, { lean: THREE.MathUtils.radToDeg(roll) * 0.35, look: -lookAhead * 30 + glance, tuck: riderTuck });
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
+  $("hud").textContent = v > 0.2 || Math.abs(roll) > 0.01 ? `${Math.round(v * 3.6)} km/h · lean ${Math.round(Math.abs(THREE.MathUtils.radToDeg(roll)))}°` : "";
   composer.render();
 });
 </script>

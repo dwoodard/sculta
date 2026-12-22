@@ -79,7 +79,7 @@ export function buildRig(root, { scene, camera, renderer, controls }) {
   }
 
   // ---- IK targets (draggable in rig mode) and pole hints that pick the bend direction
-  const group = new THREE.Group(); group.visible = false; scene.add(group);
+  const group = new THREE.Group(); group.visible = false; root.add(group);   // targets live in rider space, so they ride and lean with the bike
   const helper = new THREE.SkeletonHelper(bones.pelvis); helper.material.depthTest = false; helper.renderOrder = 10; group.add(helper);
   const handleGeo = new THREE.SphereGeometry(0.028, 20, 12), targets = {}, handles = [];
   const LIMBS = [];
@@ -106,12 +106,12 @@ export function buildRig(root, { scene, camera, renderer, controls }) {
     if (hit) { gizmo.attach(hit.object); gizmoHelper.visible = true; } else { gizmo.detach(); gizmoHelper.visible = false; }
   });
 
-  // ---- two-bone IK in world space (the rider group sits at the origin with no rotation)
+  // ---- two-bone IK in rider (root) space, so it works while the bike moves, yaws and leans
   const S0 = new THREE.Vector3(), T = new THREE.Vector3(), E = new THREE.Vector3(), dir = new THREE.Vector3(), perp = new THREE.Vector3(), poleW = new THREE.Vector3();
-  const qRoot = new THREE.Quaternion(), qMid = new THREE.Quaternion();
+  const qRoot = new THREE.Quaternion(), qMid = new THREE.Quaternion(), rootInv = new THREE.Quaternion();
   function solve(l) {
     const rb = bones[l.root], mb = bones[l.mid], eb = bones[l.end], a = restLen(l.root), b = restLen(l.mid);
-    rb.getWorldPosition(S0); T.copy(targets[l.target].position);
+    root.worldToLocal(rb.getWorldPosition(S0)); T.copy(targets[l.target].position);
     const dist = THREE.MathUtils.clamp(S0.distanceTo(T), Math.abs(a - b) + 1e-3, a + b - 1e-3);
     dir.subVectors(T, S0).normalize();
     poleW.copy(rest[l.mid]).add(l.pole).sub(S0);
@@ -121,14 +121,17 @@ export function buildRig(root, { scene, camera, renderer, controls }) {
     const W = _c.copy(S0).addScaledVector(dir, dist);
     qRoot.setFromUnitVectors(restDir(l.root), _a.subVectors(E, S0).normalize());
     qMid.setFromUnitVectors(restDir(l.mid), _b.subVectors(W, E).normalize());
-    rb.parent.getWorldQuaternion(_q); rb.quaternion.copy(_q.invert().multiply(qRoot));
+    rb.parent.getWorldQuaternion(_q).premultiply(rootInv); rb.quaternion.copy(_q.invert().multiply(qRoot));
     mb.quaternion.copy(_q2.copy(qRoot).invert().multiply(qMid));
     eb.quaternion.copy(qMid).invert();   // hands and feet keep their rest orientation on grip and peg
   }
 
   const pose = { tuck: 0, lean: 0, look: 0 }, D = THREE.MathUtils.degToRad;
-  function update(time, speed) {
-    const tuck = D(pose.tuck + Math.min(speed, 40) / 40 * 8), lean = D(pose.lean);
+  // auto: extra lean/look/tuck (degrees) from riding, added on top of the slider pose
+  function update(time, speed, auto = {}) {
+    auto = { lean: 0, look: 0, tuck: 0, ...auto };
+    root.updateWorldMatrix(true, false); root.getWorldQuaternion(rootInv).invert();
+    const tuck = D(pose.tuck + auto.tuck + Math.min(speed, 40) / 40 * 8), lean = D(pose.lean + auto.lean);
     const breathe = Math.sin(time * 1.6) * D(0.8);
     // pelvis slides toward the lean side and rolls; spine and chest share the tuck; neck and head counter it to keep eyes up
     bones.pelvis.position.copy(rest.pelvis).add(_a.set(0, 0, Math.sin(lean) * 0.08));
@@ -136,7 +139,7 @@ export function buildRig(root, { scene, camera, renderer, controls }) {
     bones.spine.quaternion.setFromAxisAngle(Z, -tuck * 0.5 + breathe);
     bones.chest.quaternion.setFromAxisAngle(Z, -tuck * 0.5);
     bones.neck.quaternion.setFromAxisAngle(Z, tuck * 0.45);
-    bones.head.quaternion.setFromAxisAngle(Z, tuck * 0.35).multiply(_q.setFromAxisAngle(Y, D(pose.look))).multiply(_q2.setFromAxisAngle(X, -lean * 0.7));
+    bones.head.quaternion.setFromAxisAngle(Z, tuck * 0.35).multiply(_q.setFromAxisAngle(Y, D(pose.look + auto.look))).multiply(_q2.setFromAxisAngle(X, -lean * 0.7));
     bones.pelvis.updateMatrixWorld(true);
     for (const l of LIMBS) { solve(l); bones[l.root].updateMatrixWorld(true); }
   }
