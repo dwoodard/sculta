@@ -113,3 +113,47 @@ Applies on top of sections 1-12 and replaces what it contradicts. Target: a prod
 4. **Hub domes:** an inset groove ring at about 0.20 m radius. On the front dome only, a circle of six shallow round ports at about 0.13 m radius.
 5. **Seat:** quilted. Two lengthwise grooves on the pan and the backrest in addition to the cross seams. A thin blue LED strip runs up each side edge of the backrest.
 6. **Fairing:** four vertical vent slots on each lower flank behind the front wheel, and a small chrome sensor disc on each flank above the wheel.
+
+## 14. v4 rider fit (ergonomics)
+Applies on top of sections 1-13 and replaces what it contradicts.
+
+Design rider: 1.75 m adult. Seated torso, hip to shoulder, 0.52 m. Thigh 0.45 m. Knee to ball of foot 0.45 m. Comfortable reach, shoulder to grip with elbows bent, 0.50-0.55 m.
+
+Target posture: a deep sport tuck. Torso about 35 degrees above horizontal, arms reaching forward and slightly down, knees tucked against the body, feet on rear-set pegs, head just above the windscreen's top line.
+
+Target joint positions (x, z; mirrored at the y given):
+
+| Joint | Position | y |
+|---|---|---|
+| Hip point | (-0.30, 0.78) | |
+| Shoulder | (0.13, 1.08) | |
+| Eye | (0.30, 1.26) | |
+| Grip | (0.60, 0.92) | ±0.30 |
+| Knee | (0.13, 0.66) | ±0.19 |
+| Ball of foot on peg | (-0.14, 0.30) | ±0.25 |
+
+1. **Seat pan:** top surface at z≈0.69, from x≈+0.18 to x≈-0.40. 0.36 m wide with soft side bolsters, so the thighs rest on padding, not on the frame rails.
+2. **No tall backrest.** Replace it with a low padded bum-stop at x≈-0.40 to -0.46, about 0.16 m above the pan (top z≈0.86), nearly vertical. The tail hood's front face sits directly behind it and can carry the padding. The hood still rises to its peak behind the rider's lower back.
+3. **Clip-on grips,** no crossbar:
+   - mounted on the fairing top ahead of the tank, at x≈0.60, y≈±0.30, z≈0.92
+   - angled about 15 degrees down and 10 degrees back
+   - grips sit outside the windscreen sides
+4. **Tank:** keep it outboard-narrow so the forearms pass beside it. Its top stays at or below z≈0.96 at x≤0.45, so the rider's chin and chest clear it in the tuck.
+5. **Windscreen:**
+   - extend the rear edge back to x≈0.50 so the tucked rider's head sits just behind and above it
+   - the top line, including the dip and horns, peaks at about z≈1.18, below the eye height of 1.26
+6. **Knee panels:**
+   - close the mid-section above z≈0.45 from the fairing back to the tail with red side panels, about 0.40 m wide
+   - add a shallow knee recess on each side (about 3 cm deep, x≈0.05 to 0.20, z≈0.58 to 0.74) where the knee rests
+   - the frame, engine lower half, headers and muffler stay visible below z≈0.45
+   - the cylinder fins may show through a side cutout window under the knee recess
+7. **Footpegs:**
+   - rear-set knurled pegs at x≈-0.14, y≈±0.25, z≈0.30, each about 0.10 m long, on small black brackets off the lower frame rail
+   - add a slotted heel guard plate on the right side, between the peg and the exhaust
+8. **Exhaust clearance:**
+   - route the front header inboard (y≤0.14) and below z≈0.20 until it is behind the right peg
+   - no exhaust surface within 5 cm of the right boot (the peg, plus a 0.28 × 0.10 m boot footprint behind and above it)
+9. **Fit check:** build a hidden `_rider` mannequin from tubes and spheres through the joints above (torso r≈0.12, thigh and shin r≈0.07, arm r≈0.045, head r≈0.11). Before export it must:
+   - touch only the seat, bum-stop, knee recesses, pegs and grips
+   - intersect nothing else
+   - render with the bike once (rename it without the underscore temporarily) to compare against the reference posture
