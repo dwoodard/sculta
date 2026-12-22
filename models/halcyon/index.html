@@ -182,6 +182,13 @@ new GLTFLoader().load("rider.glb", (gltf) => {
     if (/red_leather/.test(o.material.name)) o.material.envMapIntensity = 1.4;   // a little more sheen on the leather
   });
   riderGroup.add(gltf.scene);
+  // rider's-eye view: just ahead of the face at eye height, so it tracks rider re-exports
+  const head = gltf.scene.getObjectByName("rider_skin");
+  if (head) {
+    const b = new THREE.Box3().setFromObject(head), eye = [b.max.x + 0.02, b.min.y + (b.max.y - b.min.y) * 0.65, 0];
+    VIEWS.eye.pos = eye; VIEWS.eye.target = [eye[0] + 2.1, eye[1] - 0.5, 0];
+    if (document.querySelector('#views [data-view="eye"]').classList.contains("on")) setView("eye");
+  }
 }, undefined, () => { $("rider").disabled = true; $("rider").title = "rider.glb not found"; });
 
 const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -204,15 +211,15 @@ const VIEWS = {
   side:  { pos: [0, 0.75, 4.6],    target: [0, 0.6, 0] },
   rear:  { pos: [-4.2, 1.0, 0],    target: [0, 0.6, 0] },
   top:   { pos: [0, 5.2, 0.01],    target: [0, 0.4, 0] },
-  eye:   { pos: [0.42, 1.26, 0],   target: [3.0, 1.0, 0] },   // just ahead of the rider's face, looking down the road
+  eye:   { pos: [0.48, 1.05, 0],   target: [2.6, 0.55, 0], fov: 62 },   // refined from the rider's head once rider.glb loads
 };
 const viewKeys = Object.keys(VIEWS);
-let fly = null;   // { fromPos, fromTarget, toPos, toTarget, t }
+let fly = null, viewFov = BASE_FOV;   // fly: { fromPos, fromTarget, toPos, toTarget, t }
 function setView(name) {
   const v = VIEWS[name]; if (!v) return;
   setChase(false);
   fly = { fromPos: camera.position.clone(), fromTarget: controls.target.clone(), toPos: new THREE.Vector3(...v.pos), toTarget: new THREE.Vector3(...v.target), t: 0 };
-  controls.minDistance = name === "eye" ? 0.5 : 1;
+  controls.minDistance = name === "eye" ? 0.5 : 1; viewFov = v.fov || BASE_FOV;
   for (const b of document.querySelectorAll("#views button")) b.classList.toggle("on", b.dataset.view === name);
 }
 for (const b of document.querySelectorAll("#views button")) b.onclick = () => setView(b.dataset.view);
@@ -224,7 +231,7 @@ const chasePos = new THREE.Vector3(), chaseLook = new THREE.Vector3(0.8, 0.75, 0
 function setChase(on) {
   if (on === chase) return;
   chase = on; controls.enabled = !on; $("chase").classList.toggle("on", on);
-  if (on) { fly = null; chasePos.copy(camera.position); for (const b of document.querySelectorAll("#views button")) b.classList.remove("on"); }
+  if (on) { fly = null; viewFov = BASE_FOV; chasePos.copy(camera.position); for (const b of document.querySelectorAll("#views button")) b.classList.remove("on"); }
   else controls.target.copy(chaseLook);
 }
 $("chase").onclick = () => chase ? setView("three") : setChase(true);
@@ -249,7 +256,7 @@ renderer.setAnimationLoop(() => {
   for (const w of wheels) w.rotation.z -= (v / WHEEL_R) * dt;
   floorTex.offset.x = (floorTex.offset.x + (v * dt) / TILE) % 1;
 
-  let fov = BASE_FOV;
+  let fov = viewFov;
   if (chase) {
     const accel = dv / Math.max(dt, 1e-3);
     lag += (THREE.MathUtils.clamp(accel * 0.06, -0.6, 0.9) - lag) * Math.min(1, dt * 2.5);

@@ -72,25 +72,31 @@ def zig(s) = [tube([(0.28 - 0.17 * j, s * 0.145, 0.595), (0.195 - 0.17 * j, s * 
 def zag(s) = [tube([(0.195 - 0.17 * j, s * 0.145, 0.435), (0.11 - 0.17 * j, s * 0.145, 0.595)], r=0.01) for j in range(4)]
 frame = rails(1) + rails(-1) + zig(1) + zig(-1) + zag(1) + zag(-1) | mat("frame_black", color=(0.05, 0.05, 0.06), metallic=0.6, roughness=0.45)
 # Knee panels close the mid-section above z=0.45: shallow knee recesses, a window showing the cylinder fins.
-knee_panels = side([(0.24, 0.45), (0.24, 0.70), (0.08, 0.66), (-0.05, 0.58), (-0.42, 0.56), (-0.42, 0.45)], 0.40) | bevel(all, 0.015, segs=2)
+knee_panels = side([(0.24, 0.465), (0.24, 0.70), (0.08, 0.66), (-0.05, 0.58), (-0.42, 0.56), (-0.42, 0.465)], 0.40) | bevel(all, 0.015, segs=2)
   | cut(box(0.17, 0.02, 0.20), at=[(0.135, 0.20, 0.62), (0.135, -0.20, 0.62)])
   | cut(box(0.26, 0.5, 0.08, at=(-0.03, 0, 0.51)))
   | mat("red_paint", color=(0.88, 0.16, 0.08), metallic=0.3, roughness=0.2)
 
-# Electric drive: finned drum motor, battery pack, finned inverter, orange high-voltage cables.
-motor = cyl(0.12, 0.24, segs=48, axis=y, at=(-0.02, 0, 0.31)) | bevel(outer_rim, 0.015, segs=2)
+# Electric drive: large finned drum motor ahead of the pegs with ribbed side caps and a glowing coil ring,
+# battery pack above it, finned inverter behind it, orange high-voltage cables.
+motor = cyl(0.14, 0.24, segs=56, axis=y, at=(0.03, 0, 0.298)) | bevel(outer_rim, 0.02, segs=3)
   | mat("alloy", color=(0.62, 0.63, 0.66), metallic=0.9, roughness=0.35)
-motor_fins = [cyl(0.135, 0.008, segs=48, axis=y, at=(-0.02, -0.09 + 0.03 * i, 0.31)) for i in range(7)]
+motor_fins = [cyl(0.15, 0.008, segs=56, axis=y, at=(0.03, -0.09 + 0.03 * i, 0.298)) for i in range(7)]
   | mat("fin_dark", color=(0.12, 0.12, 0.13), metallic=0.7, roughness=0.4)
-motor_bolts = [cyl(0.01, 0.012, segs=12, axis=y, at=(-0.02 + 0.08 * cos(pi * (i // 2) / 4), (2 * (i % 2) - 1) * 0.122, 0.31 + 0.08 * sin(pi * (i // 2) / 4))) for i in range(16)]
+motor_caps = [cyl(0.11, 0.03, segs=48, axis=y, at=(0.03, s * 0.13, 0.30)) | bevel(outer_rim, 0.01, segs=2)
+              | cut([box(0.012, 0.02, 0.07, rot=(0, 30 * i, 0), at=(0.03 + 0.07 * sin(pi * i / 6), s * 0.145, 0.30 + 0.07 * cos(pi * i / 6))) for i in range(12)]) for s in [-1, 1]]
   | mat("chrome", color=(0.8, 0.82, 0.85), metallic=1.0, roughness=0.12)
-battery = box(0.40, 0.22, 0.12, at=(-0.03, 0, 0.50)) | bevel(all, 0.015, segs=2)
-  | cut(box(0.008, 0.3, 0.08), at=[(-0.19 + 0.04 * i, 0, 0.50) for i in range(9)])
+motor_hubs = [cyl(0.035, 0.03, segs=32, axis=y, at=(0.03, s * 0.15, 0.30)) | bevel(outer_rim, 0.008) for s in [-1, 1]]
+  | mat("gunmetal", color=(0.22, 0.23, 0.26), metallic=0.85, roughness=0.35)
+coil_glow = [torus(0.128, 0.006, segs=56, rings=8, rot=(90, 0, 0), at=(0.03, s * 0.122, 0.30)) for s in [-1, 1]]
+  | mat("coil_blue", color=(0.3, 0.7, 1.0), emissive=(0.3, 0.7, 1.0), emissive_strength=5)
+battery = box(0.40, 0.22, 0.12, at=(-0.03, 0, 0.515)) | bevel(all, 0.015, segs=2)
+  | cut(box(0.008, 0.3, 0.08), at=[(-0.19 + 0.04 * i, 0, 0.51) for i in range(9)])
   | mat("battery_dark", color=(0.10, 0.11, 0.13), metallic=0.4, roughness=0.5)
-inverter = box(0.10, 0.16, 0.12, at=(0.20, 0, 0.27)) | bevel(all, 0.012, segs=2)
-  | cut(box(0.12, 0.012, 0.08), at=[(0.20, -0.06 + 0.024 * i, 0.31) for i in range(6)])
+inverter = box(0.10, 0.16, 0.12, at=(-0.26, 0, 0.30)) | bevel(all, 0.012, segs=2)
+  | cut(box(0.12, 0.012, 0.08), at=[(-0.26, -0.06 + 0.024 * i, 0.34) for i in range(6)])
   | mat("alloy", color=(0.62, 0.63, 0.66), metallic=0.9, roughness=0.35)
-hv_cables = [tube([(0.17, s * 0.06, 0.33), (0.12, s * 0.10, 0.36), (0.06, s * 0.13, 0.33)], r=0.012) for s in [-1, 1]] + [tube([(0.20, s * 0.04, 0.33), (0.18, s * 0.05, 0.42), (0.12, s * 0.06, 0.46)], r=0.012) for s in [-1, 1]]
+hv_cables = [tube([(-0.22, s * 0.05, 0.33), (-0.17, s * 0.08, 0.36), (-0.12, s * 0.09, 0.33)], r=0.012) for s in [-1, 1]] + [tube([(-0.24, s * 0.04, 0.36), (-0.22, s * 0.05, 0.42), (-0.20, s * 0.05, 0.46)], r=0.012) for s in [-1, 1]]
   | mat("hv_orange", color=(1.0, 0.45, 0.05), roughness=0.5)
 
 # Rear-set footpegs on brackets off the lower frame rail.
@@ -98,7 +104,7 @@ pegs = [cyl(0.013, 0.10, segs=20, axis=y, at=(-0.14, s * 0.25, 0.30)) | cut([cyl
   | mat("alloy", color=(0.62, 0.63, 0.66), metallic=0.9, roughness=0.35)
 peg_brackets = [box(0.04, 0.05, 0.17, at=(-0.14, s * 0.175, 0.37)) | bevel(all, 0.008) for s in [-1, 1]]
   | mat("frame_black", color=(0.05, 0.05, 0.06), metallic=0.6, roughness=0.45)
-skid = side([(0.30, 0.27), (0.14, 0.12), (-0.24, 0.12), (-0.42, 0.26), (-0.36, 0.28), (-0.20, 0.18), (0.10, 0.18), (0.24, 0.29)], 0.26)
+skid = side([(0.30, 0.27), (0.14, 0.10), (-0.24, 0.10), (-0.42, 0.26), (-0.36, 0.28), (-0.20, 0.14), (0.10, 0.14), (0.24, 0.29)], 0.26)
   | bevel(all, 0.01)
   | mat("gunmetal", color=(0.22, 0.23, 0.26), metallic=0.85, roughness=0.35)
 
