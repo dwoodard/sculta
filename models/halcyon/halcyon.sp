@@ -143,10 +143,20 @@ top_lamp = sphere(0.04, segs=24, rings=12) | scale(1.4, 1, 0.8) | move(-0.58, 0,
 taillight = box(0.02, 0.24, 0.03, at=(-1.09, 0, 0.745)) | bevel(vertical, 0.008)
   | mat("red_lamp", color=(1.0, 0.15, 0.1), emissive=(1.0, 0.1, 0.05), emissive_strength=4)
 
-# Fit check: hidden 1.75 m rider in a 35-degree tuck (SPEC section 14). Not exported.
-_r_core = [sphere(1, segs=24, rings=12) | scale(0.10, 0.17, 0.11) | move(-0.29, 0, 0.80), tube([(-0.28, 0, 0.84), (0.11, 0, 1.06)], r=0.12), tube([(0.13, 0, 1.10), (0.24, 0, 1.19)], r=0.05), sphere(0.11, segs=24, rings=12) | move(0.28, 0, 1.24)]
-_r_arms = [tube([(0.13, s * 0.19, 1.08), (0.37, s * 0.28, 0.90), (0.59, s * 0.30, 0.915)], r=0.045) for s in [-1, 1]]
-_r_thighs = [tube([(-0.30, s * 0.10, 0.78), (0.13, s * 0.25, 0.66)], r=0.07) for s in [-1, 1]]
-_r_shins = [tube([(0.13, s * 0.25, 0.66), (-0.20, s * 0.27, 0.37)], r=0.06) for s in [-1, 1]]
-_r_feet = [tube([(-0.22, s * 0.26, 0.36), (-0.06, s * 0.26, 0.32)], r=0.045) for s in [-1, 1]]
-_rider = union(_r_core + _r_arms + _r_thighs + _r_shins + _r_feet)
+# Fit check: hidden 1.75 m rider in a 35-degree tuck (SPEC section 14). Helpers only, never exported.
+# To see the rider, append rider_view.sp:  cat halcyon.sp rider_view.sp | sculta eval --scene --render out.png
+# limb(): tapered segment from (x0,y0,z0) to (x1,y1,z1), radius r0 at the start and r1 at the end.
+def len3(dx, dy, dz) = sqrt(dx * dx + dy * dy + dz * dz)
+def limb(x0, y0, z0, x1, y1, z1, r0, r1) = cone(r0, r1, len3(x1 - x0, y1 - y0, z1 - z0), segs=24)
+  | rot(0, acos((z1 - z0) / len3(x1 - x0, y1 - y0, z1 - z0)) * 180 / pi, 0) | rot(0, 0, atan2(y1 - y0, x1 - x0) * 180 / pi)
+  | move((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+def blob(sx, sy, sz, p, x, y, z) = sphere(1, segs=24, rings=14) | scale(sx, sy, sz) | rot(0, p, 0) | move(x, y, z)
+# Joints: shoulder S, elbow E, wrist W, hip H, knee K, ankle A (mirrored in y by s).
+def arm(s) = [sphere(0.058, segs=20, rings=10) | move(0.13, s * 0.185, 1.075), limb(0.13, s * 0.185, 1.075, 0.37, s * 0.28, 0.90, 0.048, 0.038), sphere(0.039, segs=20, rings=10) | move(0.37, s * 0.28, 0.90), limb(0.37, s * 0.28, 0.90, 0.56, s * 0.295, 0.912, 0.038, 0.029)]
+def leg(s) = [limb(-0.30, s * 0.10, 0.78, 0.13, s * 0.25, 0.66, 0.08, 0.052), sphere(0.052, segs=20, rings=10) | move(0.13, s * 0.25, 0.66), limb(0.13, s * 0.25, 0.66, -0.20, s * 0.27, 0.37, 0.05, 0.036)]
+_r_suit = union([limb(-0.30, 0, 0.82, 0.08, 0, 1.03, 0.12, 0.14), blob(0.13, 0.17, 0.11, -30, -0.28, 0, 0.82), blob(0.15, 0.15, 0.11, -30, -0.10, 0, 0.93), blob(0.17, 0.20, 0.125, -30, 0.04, 0, 1.01)] + arm(1) + arm(-1) + leg(1) + leg(-1))
+_r_skin = union([limb(0.15, 0, 1.10, 0.23, 0, 1.18, 0.048, 0.042), blob(0.095, 0.075, 0.105, -10, 0.28, 0, 1.24), blob(0.055, 0.06, 0.045, 0, 0.325, 0, 1.185), cone(0.013, 0.005, 0.02, segs=12) | rot(0, 100, 0) | move(0.372, 0, 1.235), blob(0.012, 0.008, 0.028, 0, 0.27, 0.077, 1.24), blob(0.012, 0.008, 0.028, 0, 0.27, -0.077, 1.24)])
+_r_hair = union([blob(0.105, 0.083, 0.105, -10, 0.265, 0, 1.255) | cut(box(0.2, 0.3, 0.2, at=(0.43, 0, 1.18))), limb(0.22, 0, 1.33, 0.13, 0, 1.36, 0.03, 0.004), limb(0.20, 0.05, 1.32, 0.12, 0.09, 1.33, 0.025, 0.004), limb(0.20, -0.05, 1.32, 0.12, -0.09, 1.33, 0.025, 0.004), limb(0.31, 0, 1.33, 0.37, 0, 1.31, 0.025, 0.004)])
+_r_gloves = union([blob(0.05, 0.045, 0.032, 0, 0.59, s * 0.29, 0.913) for s in [-1, 1]] + [blob(0.022, 0.012, 0.012, 0, 0.585, s * 0.255, 0.93) for s in [-1, 1]])
+_r_boots = union([limb(-0.20, s * 0.27, 0.37, -0.0845, s * 0.2675, 0.4715, 0.042, 0.045) for s in [-1, 1]] + [blob(0.12, 0.045, 0.042, 11.6, -0.14, s * 0.26, 0.322) for s in [-1, 1]] + [box(0.05, 0.08, 0.03, at=(-0.235, s * 0.26, 0.31)) for s in [-1, 1]])
+_rider = union([_r_suit, _r_skin, _r_hair, _r_gloves, _r_boots])
