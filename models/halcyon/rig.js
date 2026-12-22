@@ -89,7 +89,8 @@ export function buildRig(root, { scene, camera, renderer, controls }) {
     LIMBS.push({ root: "hip" + S, mid: "knee" + S, end: "ankle" + S, target: "foot" + S, color: 0xffc23a, pole: new THREE.Vector3(0.04, 0.02, out * 0.01) });
   }
   for (const l of LIMBS) {
-    const h = new THREE.Mesh(handleGeo, new THREE.MeshBasicMaterial({ color: l.color, depthTest: false, transparent: true, opacity: 0.85 }));
+    // handles are hidden (material.visible = false) but still raycast, so clicking a hand or foot still grabs it
+    const h = new THREE.Mesh(handleGeo, new THREE.MeshBasicMaterial({ color: l.color, visible: false }));
     h.renderOrder = 11; h.name = l.target; h.userData.home = rest[l.end].clone(); h.position.copy(h.userData.home);
     group.add(h); targets[l.target] = h; handles.push(h);
   }
