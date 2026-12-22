@@ -291,14 +291,17 @@ for (const r of document.querySelectorAll("input[type=range]")) r.addEventListen
 document.getElementById("info").textContent = "Drag to orbit · scroll to zoom · right-drag to pan · 1–6 views · C chase · R rig · Space ride · W/S throttle · A/D steer · ↑/↓ speed · ←/→ steer with full rider lean and look (takes over from Auto)";
 if (params.has("chase")) setChase(true); else if (params.get("view")) setView(params.get("view"));
 
-// ride: speed eases toward the slider value (m/s); W/S move the slider. Steering sets a lean target, the lean sets the
+// ride: on autopilot speed eases toward the route speed; manually W/S or up/down accelerate and brake, release coasts. Steering sets a lean target, the lean sets the
 // turn: curvature k = TURN_GAIN * tan(lean) * g / v^2 (capped at a 3 m radius), so the bike leans first and then carves.
 // TURN_GAIN > 1 tightens turns past real physics so they read on screen.
 let v = 0, lag = 0, steer = 0, roll = 0, heading = 0, autoT = 0;
 // target speed lives here as a float; the slider (step 0.5) only displays it, so small per-frame changes are not rounded away
 let targetSpeed = +$("speed").value;
 const setSpeed = (x) => { targetSpeed = THREE.MathUtils.clamp(x, 0, 40); $("speed").value = targetSpeed; };
-$("speed").addEventListener("input", () => { targetSpeed = +$("speed").value; });
+$("speed").addEventListener("input", () => { targetSpeed = +$("speed").value; if (!auto) v = targetSpeed; });
+// manual riding is acceleration based: hold up = throttle (fades toward top speed), hold down = brake,
+// let go = coast down on rolling resistance + air drag. The slider then shows the live speed.
+const V_MAX = 40, ACCEL = 9, BRAKE = 14, COAST = 1.2, DRAG = 0.0035;   // m/s, m/s^2, m/s^2, m/s^2, 1/m
 // autopilot: a looping 28 s ride as keyframes [time s, steer -1..1 (+ = right), speed m/s, rider glance deg]
 // corners are taken at 9-12 m/s so the 45-50 degree leans carve 7-10 m radius turns you can see
 const ROUTE = [[0, 0, 14, 0], [1.2, 0, 16, 55], [2.4, 0, 20, 0], [4.5, 0, 22, 0], [6, 0, 11, 0], [7, 0.95, 11, 0], [11, 0.95, 12, 0],
@@ -324,9 +327,14 @@ renderer.setAnimationLoop(() => {
     autoT += dt; const r = route(autoT), ahead = route(autoT + 0.8);   // the rider looks where the bike will be in 0.8 s
     steerIn = r.steer; setSpeed(r.speed); glance = r.glance; lookAhead = ahead.steer;
   }
-  if (held.up || held.down) setSpeed(targetSpeed + (held.up ? 16 : -24) * dt);
-  const target = riding ? targetSpeed : 0;
-  const dv = (target - v) * Math.min(1, dt * 2.5); v += dv;
+  let dv;
+  if (auto || !riding) dv = ((riding ? targetSpeed : 0) - v) * Math.min(1, dt * 2.5);   // autopilot / parking: ease to target
+  else {
+    const a = held.up && !held.down ? ACCEL * (1 - v / V_MAX) : held.down ? -BRAKE : -(COAST + DRAG * v * v);
+    dv = THREE.MathUtils.clamp(v + a * dt, 0, V_MAX) - v;
+    setSpeed(v + dv);   // the slider follows the live speed
+  }
+  v += dv;
   for (const w of wheels) w.rotation.z -= (v / WHEEL_R) * dt;
 
   steer += (steerIn - steer) * Math.min(1, dt * 6);
