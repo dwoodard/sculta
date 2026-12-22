@@ -11,6 +11,8 @@
   #bar input[type=range] { width: 120px; }
   #bar button { font: inherit; padding: 4px 10px; border: 1px solid #fff3; border-radius: 6px; background: #2a2e37; cursor: pointer; color: #dde; }
   #bar button.on { background: #d8402a; color: #fff; border-color: #d8402a; }
+  #rigbar:not([hidden]) { display: flex; gap: 10px; align-items: center; }
+  #rigbar input[type=range] { width: 90px; }
   #views { display: flex; align-items: center; gap: 0; }
   #views button { border-radius: 0; margin-left: -1px; }
   #views button:first-child { margin-left: 6px; border-radius: 6px 0 0 6px; }
@@ -33,6 +35,13 @@
     <button data-view="three" title="1">¾</button><button data-view="front" title="2">Front</button><button data-view="side" title="3">Side</button><button data-view="rear" title="4">Rear</button><button data-view="top" title="5">Top</button><button data-view="eye" title="6">Rider's eye</button>
   </span>
   <button id="chase" title="C">Chase cam</button>
+  <button id="rig" title="R">Rig</button>
+  <span id="rigbar" hidden>
+    <label>Tuck <input id="tuck" type="range" min="-15" max="25" step="0.5" value="0"></label>
+    <label>Lean <input id="lean" type="range" min="-25" max="25" step="0.5" value="0"></label>
+    <label>Look <input id="look" type="range" min="-60" max="60" step="1" value="0"></label>
+    <button id="rigreset">Reset pose</button>
+  </span>
   <button id="orbit">Auto orbit</button>
   <button id="fs">Full screen ↵</button>
 </div>
@@ -46,6 +55,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { buildRig } from "./rig.js";
 
 const WHEEL_R = 0.37, AXLE_X = 0.9;   // from SPEC.md, in GLB (Y-up, +X forward) coordinates
 
@@ -174,7 +184,18 @@ setNight(night);
 // rider: separate GLB (bike parts deleted at export) so the bike file stays rider-free
 const riderGroup = new THREE.Group(); riderGroup.visible = !params.has("norider"); scene.add(riderGroup);
 $("rider").classList.toggle("on", riderGroup.visible);
-$("rider").onclick = () => { riderGroup.visible = !riderGroup.visible; $("rider").classList.toggle("on", riderGroup.visible); };
+$("rider").onclick = () => { riderGroup.visible = !riderGroup.visible; $("rider").classList.toggle("on", riderGroup.visible); if (rig && !riderGroup.visible) setRig(false); };
+
+// rig mode: bones + draggable hand/foot IK targets (click a handle to move it) and torso pose sliders
+let rig = null;
+function setRig(on) {
+  if (!rig) return;
+  if (on && !riderGroup.visible) $("rider").click();
+  rig.setVisible(on); $("rig").classList.toggle("on", on); $("rigbar").hidden = !on;
+}
+$("rig").onclick = () => setRig(!$("rig").classList.contains("on"));
+for (const k of ["tuck", "lean", "look"]) $(k).oninput = () => { if (rig) rig.pose[k] = +$(k).value; };
+$("rigreset").onclick = () => { if (!rig) return; rig.reset(); for (const k of ["tuck", "lean", "look"]) $(k).value = 0; };
 new GLTFLoader().load("rider.glb", (gltf) => {
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
@@ -189,6 +210,8 @@ new GLTFLoader().load("rider.glb", (gltf) => {
     VIEWS.eye.pos = eye; VIEWS.eye.target = [eye[0] + 2.1, eye[1] - 0.5, 0];
     if (document.querySelector('#views [data-view="eye"]').classList.contains("on")) setView("eye");
   }
+  rig = buildRig(gltf.scene, { scene, camera, renderer, controls });
+  if (params.has("rig")) setRig(true);
 }, undefined, () => { $("rider").disabled = true; $("rider").title = "rider.glb not found"; });
 
 const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -240,10 +263,11 @@ addEventListener("keydown", (e) => {
   if (e.target.matches("input") || e.metaKey || e.ctrlKey) return;
   const i = +e.key - 1; if (i >= 0 && i < viewKeys.length) setView(viewKeys[i]);
   if (e.key === "c" || e.key === "C") $("chase").click();
+  if (e.key === "r" || e.key === "R") $("rig").click();
   if (e.key === " ") { e.preventDefault(); $("ride").click(); }
 });
 document.addEventListener("click", (e) => e.target.closest("button")?.blur());   // keep Space/Enter for the shortcuts
-document.getElementById("info").textContent = "Drag to orbit · scroll to zoom · right-drag to pan · 1–6 views · C chase · Space ride";
+document.getElementById("info").textContent = "Drag to orbit · scroll to zoom · right-drag to pan · 1–6 views · C chase · R rig · Space ride";
 if (params.has("chase")) setChase(true); else if (params.get("view")) setView(params.get("view"));
 
 // ride: speed eases toward the slider value (m/s), wheels roll without slipping, floor scrolls backward
@@ -273,6 +297,7 @@ renderer.setAnimationLoop(() => {
     }
     controls.update();
   }
+  if (rig) rig.update(time, v);
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
   composer.render();
 });
