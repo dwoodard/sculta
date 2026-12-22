@@ -1,87 +1,100 @@
-# Halcyon: build prompt
+# Halcyon: build prompt (v2)
 
-Model a long, low, red capsule-style sport motorcycle as a multi-part Sculta scene. Meters, Z-up, +X forward, wheels on the ground at z=0, centered on y=0, left/right mirror-symmetric. Overall about 2.45 m long, 0.65 m wide at the rear tire, 1.20 m tall at the top of the windscreen. It reads as one smooth, glossy red shell with the mechanics hidden, sitting on two very fat black tires whose centers are fully covered by domed red hub covers.
+Model a long, low, red capsule-style sport motorcycle as a multi-part Sculta scene. Meters, Z-up, +X forward, wheels on the ground at z=0, centered on y=0, left/right mirror-symmetric.
+
+Overall it is about 2.6 m long, 0.66 m wide at the rear tire, and 1.20 m tall at the windscreen horns. It reads as a smooth, glossy red shell slung low between two oversized, very fat wheels. The wheels dominate the silhouette and are not hidden. Bodywork covers only the top of each wheel, and the front of the front tire and the back of the rear tire stay exposed.
 
 ## 1. Silhouette and proportions
-1. Wheelbase 1.74 m, wheel radius 0.34 m. Front axle x=+0.87, rear axle x=-0.87.
-2. Side view: a low wedge. The front fairing top sits at about z=0.80, the seat dips to about z=0.70, and the tail rises to the highest body point at about z=1.16 just behind the seat back.
-3. The windscreen is the tallest element, peaking at about z=1.18 above the handlebar.
-4. Plan view: narrow at the nose (about 0.40 m), widest at the rear tire (about 0.62 m), pinched at the seat (about 0.44 m).
-5. Every body edge is softly rounded (bevel radius 3-5 cm). No sharp creases except the stepped tank panels.
+1. Wheelbase 1.80 m, wheel radius 0.37 m. Front axle x=+0.90, rear axle x=-0.90.
+2. Wheels are as tall as the body. The body's top line (fairing about z=0.80, seat about z=0.70) sits barely above the tire tops (z=0.74).
+3. In side view the front tire sticks out about 0.25 m ahead of the nose. The rear fender ends just behind the rear axle, so the rear quarter of the rear tire is bare.
+4. The lower edge of the body is not flat. It is a faceted keel: lowest (z≈0.15) under the front of the seat, sloping up diagonally to the swingarm pivot at the rear and to the fairing chin behind the front wheel.
+5. Plan view: the body is pinched at the seat (about 0.42 m), wider at the fairing's lower flanks (about 0.52 m) and at the rear fender (about 0.48 m). The tires are the widest elements.
+6. Body edges are softly rounded (bevel 3-5 cm). The exceptions are crisp panel creases: the shoulder lines, the keel facets and the tank steps.
 
 ## 2. Wheels
-1. Tires: very fat, smooth, rounded-shoulder black rubber with no visible tread from the side. The front is about 0.30 m wide and the rear about 0.40 m, so the rear is clearly fatter.
-2. Hub covers: one large red dome on each face of each wheel. The dome covers nearly the whole wheel face, out to about 0.275 m radius, so only a black tire band of about 6 cm shows around it. The face bulges gently outward toward the center.
-3. Rim ring: a thin polished-silver ring where the dome meets the tire.
-4. Rear hub detail, outer faces only: a round silver cap of about 11 cm diameter, set above and slightly forward of the axle, and a small red button-pod below it.
-5. No spokes, discs, chain or visible axle.
+1. Tires are very fat, smooth, rounded-shoulder black rubber with no visible tread. The front is about 0.30 m wide and the rear about 0.40 m.
+2. Hub covers: a large red dome on each face, covering the wheel face out to about 0.30 m radius so only a black band of about 7 cm shows. The domes bulge gently outward.
+3. A thin polished-silver ring sits where the dome meets the tire.
+4. Rear hub, outer faces only: the swingarm ends on the hub center in a round red cap. A silver round cap of about 11 cm diameter sits above and slightly forward of center.
+5. No spokes, discs or chain.
 
 ## 3. Front fairing (nose)
-1. A deep, closed red block from x=+0.18 to x=+1.22 that wraps over the top half of the front wheel. Its sides drop to about axle height (z≈0.40), so the lower half of the wheel shows beneath.
-2. The nose front is a rounded vertical face from z≈0.48 to z≈0.74. A single round headlight is centered low on it.
-3. In plan, the side panels taper inward toward the nose: full width at the rear, about 0.40 m at the tip.
-4. Panel lines: one horizontal crease along each flank at about z=0.62, and a vertical seam where the fairing meets the mid body.
-5. The wheel well is cut inside with clearance, so the tire never touches the shell.
-6. A small amber marker lamp sits at each rear-top corner of the fairing, near x=+0.23, z=0.77.
+1. Short. It runs from x≈+0.20 to the nose at x≈+1.02, which is only about 0.12 m ahead of the front axle.
+2. The nose face is raked: it leans back about 25 degrees from vertical and slopes from z≈0.74 at the top down to z≈0.50 at the front lower edge.
+3. A single round headlight sits low on the nose face.
+4. Two-tier section with a crisp shoulder crease along each side at z≈0.62:
+   - The upper body above the crease is narrow (about 0.40 m) and carries the tank and windscreen.
+   - The lower flank below the crease steps out to about 0.52 m and wraps the top of the front wheel.
+5. The lower flank comes down to about axle height (z≈0.40) over the wheel. Behind the wheel the chin line cuts diagonally down and back into the keel, leaving a clear angled gap between the fairing and the rear of the front tire.
+6. The wheel well is cut inside with clearance so the tire and dome never touch the shell.
+7. A small amber marker lamp sits at each rear-top corner of the fairing (x≈+0.23, z≈0.77).
 
 ## 4. Tank and handlebar (under the windscreen)
-1. A stepped, angular red tank sits on top of the fairing from x≈+0.30 to x≈+0.95, sloping down toward the nose.
-2. On it sits a narrower raised center ridge (about 0.14 m wide) with flat facets, like layered armor plates.
-3. The handlebar is a straight dark-metal bar across the bike at x≈+0.44, z≈1.0. It passes through the windscreen, with fat black rubber grips sticking out beyond the screen's sides to about y=±0.39.
+1. A stepped, angular red tank sits on the upper body from x≈+0.30 to x≈+0.90, sloping down toward the nose.
+2. On it is a narrower raised center ridge (about 0.14 m wide) with flat facets, like layered armor plates.
+3. The handlebar is short and sits at x≈+0.44, z≈1.0. Its grips pass through the screen sides and end at y≈±0.30, angled about 15 degrees back and 10 degrees down. Grips are fat black rubber.
 
 ## 5. Windscreen
-1. Tall, clear, slightly blue-tinted, highly transparent.
-2. It rises from the front edge of the fairing (x≈+1.10, z≈0.74) in a steep curve back to a peak at about x≈+0.48, z≈1.18, then drops almost vertically behind the handlebar.
-3. Its sides wrap down onto the fairing flanks, and it narrows toward the front in plan.
-4. The top edge has a soft wave: a low dip in the middle and a higher curl at each side, as on a race fairing.
+1. A thin clear sheet about 6 mm thick, not a solid block. It is open at the bottom and sits on the upper body.
+2. Its plan narrows toward the front: about 0.42 m wide at the rear and 0.28 m at the front edge.
+3. Side profile: it rises from the fairing top near the nose (x≈+0.95, z≈0.76) in a steep convex curve to the rear edge at x≈+0.42. Behind the handlebar it drops nearly vertically.
+4. The top edge is a race-fairing silhouette: a low center dip at about z≈1.05 and two raised horns at the rear corners, up to z≈1.20, curling slightly outward.
+5. Material: very light blue tint, alpha about 0.25.
 
 ## 6. Mid body and seat tub
-1. Behind the fairing, the body forms a tub that holds the seat. Its red side walls rise to about z=0.70 and slope down slightly toward the rear.
-2. Lower body: an angular belly flowing from under the fairing back to the swingarm, with a chamfered front underside. A dark gunmetal skid plate runs beneath it.
-3. On each lower flank:
-   - a large round silver engine cover (about 17 cm diameter) with a single slot across it, near x≈-0.28, z≈0.40
-   - a small round red pod ahead of and below it, near x≈-0.02, z≈0.32
-   - a chrome grab ring (about 9 cm diameter) at the front of the seat area, near x≈+0.10, z≈0.55
+1. Behind the fairing the body pinches in to about 0.42 m and forms a low tub around the seat. The red side walls top out at about z=0.68.
+2. Lower body: an angular, faceted V-keel instead of a flat box. It runs from the fairing chin down to its low point under the seat front, then rises diagonally to the swingarm pivot (x≈-0.40, z≈0.45). Facets meet at crisp creases.
+3. Dark gunmetal shows only as a narrow strip on the keel's bottom ridge. There is no slab skid plate.
+4. Details on each flank:
+   - a large round silver engine cover (about 17 cm diameter) with one slot across it, low on the rear flank near x≈-0.28, z≈0.40
+   - a small round red pod just ahead of and below it
+   - a chrome grab ring (about 9 cm diameter) at the front of the seat area (x≈+0.10, z≈0.55)
 
 ## 7. Seat
-1. A black, slightly glossy bucket seat. The low seat pan runs from x≈+0.20 to x≈-0.35 at about z=0.70.
-2. A tall backrest rises from x≈-0.38 to a top at about x≈-0.55, z≈1.06, leaning back about 20 degrees.
+1. A black, slightly glossy bucket seat. The low pan runs from x≈+0.20 to x≈-0.32 at about z=0.70.
+2. A tall backrest rises from x≈-0.36 to about z≈1.06, leaning back about 20 degrees.
 3. Cushion seams: two cross seams on the pan and one across the backrest.
-4. The backrest nests into the front curve of the tail, so the tail wraps around it like a cockpit hood.
+4. The tail's front edge wraps around the backrest's sides and top like a hood.
 
 ## 8. Tail
-1. A tall, rounded red hump from x≈-0.46 to x≈-1.18. It rises steeply from behind the seat to its top (z≈1.16 at x≈-0.68), then rolls down over the rear wheel to about z≈0.55 at the back.
-2. It is wide enough to enclose the rear tire's top, with the wheel well cut inside.
-3. A small amber dome lamp sits on top of the hump, centered.
-4. A horizontal red tail-light bar sits on the rear face.
+1. It is a hood and fender, not a drum.
+2. Hood: directly behind the seat it rises nearly vertically to its peak (z≈1.12 at x≈-0.52). It is narrow in plan (about 0.40 m) and rounded across its top, so it reads as a tube-like arch around the backrest.
+3. Fender: from the peak a long, straight, gently convex slope runs down and back over the rear tire to a rounded tip at about x≈-1.05, z≈0.72, just behind the rear axle. It widens to about 0.48 m over the tire.
+4. Underside: the fender's lower edge runs from the swingarm pivot back to the tip at roughly z≈0.55-0.72. The rear tire is visible below it and fully exposed behind it.
+5. A small amber dome lamp sits on top of the peak. A red tail-light bar sits on the underside of the fender tip.
 
 ## 9. Swingarm
-1. On each side, outboard of the rear tire, there is a chunky, boxy, stepped arm made of three blocky segments. Each segment is slightly smaller and lower than the one before as it runs from the body (x≈-0.45, z≈0.48) back and down to the rear hub center.
-2. The segments look like segmented armor, with rounded edges and visible seams between them.
-3. The last segment ends over the hub dome.
+1. One massive arm on each side, outboard of the rear tire. It runs on a straight diagonal from the body pivot (x≈-0.40, y≈±0.28, z≈0.45) down and back to the rear hub center (x=-0.90, z=0.37).
+2. It is built as three telescoping, segmented armor blocks along that diagonal. Each is slightly smaller than the last: about 0.24 m tall and 0.14 m thick at the pivot, down to about 0.18 m and 0.11 m at the hub.
+3. Rounded edges, a visible step at each joint, and a round red cap where it meets the hub.
+4. It is clearly visible in side and rear views and never hidden under the tail.
 
 ## 10. Materials
 | Part | Finish |
 |---|---|
-| Body, hubs, tank, swingarm, tail | Glossy candy red (sRGB 0.85, 0.12, 0.06), light metallic 0.3, roughness 0.2 |
+| Body, hubs, tank, swingarm, tail | Glossy red with a slight orange cast (sRGB 0.88, 0.16, 0.08), metallic 0.3, roughness 0.2 |
 | Tires | Matte black rubber |
 | Seat | Black vinyl, roughness 0.7 |
 | Grips | Matte black |
 | Rim rings, engine covers, grab rings, hub caps | Polished chrome |
-| Skid plate, handlebar | Dark gunmetal |
-| Windscreen | Clear glass, alpha about 0.3, transmission 0.8 |
+| Keel strip, handlebar | Dark gunmetal |
+| Windscreen | Clear sheet, alpha about 0.25, transmission 0.8 |
 | Lamps | Emissive: white headlight, amber markers and top lamp, red tail bar |
 
 ## 11. Decals (not modeled)
 The original artwork carries sponsor and insignia stickers:
-- a star roundel on the fairing flank
-- brand name plates below it
-- a triangle emblem and a round badge on the front hub cover
+- a star roundel on the upper fairing flank
+- brand name plates on the fairing's lower flank
+- a triangle emblem and a round badge on the front hub dome
 - small stickers near the front wheel
 
-Leave them out of the geometry. If you want them later, add them as decal slots on those flat panels.
+Leave them out of the geometry. If you want them later, add them as decal slots on those panels.
 
 ## 12. Build rules
 1. Each named part is watertight. Use `strict` and export with `--scene`.
-2. No part touches a tire. Leave at least 2 cm of clearance in the wheel wells.
-3. Check the side, front, top and iso views against the proportions above before exporting.
+2. No part touches a tire or hub dome. Leave at least 2 cm of clearance in the wheel wells.
+3. Check the side, rear, top and iso views against sections 1, 3, 8 and 9 before exporting:
+   - Side: both tires are exposed front and rear, and the keel is visible.
+   - Rear: the swingarm arms are visible, and the tail is narrower than the rear tire at its peak.
+   - Top: the body is pinched at the seat.
