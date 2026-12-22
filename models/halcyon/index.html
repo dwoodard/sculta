@@ -287,7 +287,7 @@ addEventListener("keydown", (e) => {
 addEventListener("keyup", (e) => { if (DRIVE[e.key] !== undefined) { held[DRIVE[e.key]] = false; if (e.key.startsWith("Arrow")) arrows[DRIVE[e.key]] = false; } });
 addEventListener("blur", () => { for (const k in held) held[k] = arrows[k] = false; });
 document.addEventListener("click", (e) => e.target.closest("button")?.blur());
-for (const r of document.querySelectorAll("input[type=range]")) r.addEventListener("change", () => r.blur());   // arrows drive the bike, not the last slider   // keep Space/Enter for the shortcuts
+for (const r of document.querySelectorAll("input[type=range]")) r.addEventListener("change", () => r.blur());   // arrows drive the bike, not the last slider
 document.getElementById("info").textContent = "Drag to orbit · scroll to zoom · right-drag to pan · 1–6 views · C chase · R rig · Space ride · W/S throttle · A/D steer · ↑/↓ speed · ←/→ steer with full rider lean and look (takes over from Auto)";
 if (params.has("chase")) setChase(true); else if (params.get("view")) setView(params.get("view"));
 
@@ -295,6 +295,10 @@ if (params.has("chase")) setChase(true); else if (params.get("view")) setView(pa
 // turn: curvature k = TURN_GAIN * tan(lean) * g / v^2 (capped at a 3 m radius), so the bike leans first and then carves.
 // TURN_GAIN > 1 tightens turns past real physics so they read on screen.
 let v = 0, lag = 0, steer = 0, roll = 0, heading = 0, autoT = 0;
+// target speed lives here as a float; the slider (step 0.5) only displays it, so small per-frame changes are not rounded away
+let targetSpeed = +$("speed").value;
+const setSpeed = (x) => { targetSpeed = THREE.MathUtils.clamp(x, 0, 40); $("speed").value = targetSpeed; };
+$("speed").addEventListener("input", () => { targetSpeed = +$("speed").value; });
 // autopilot: a looping 28 s ride as keyframes [time s, steer -1..1 (+ = right), speed m/s, rider glance deg]
 // corners are taken at 9-12 m/s so the 45-50 degree leans carve 7-10 m radius turns you can see
 const ROUTE = [[0, 0, 14, 0], [1.2, 0, 16, 55], [2.4, 0, 20, 0], [4.5, 0, 22, 0], [6, 0, 11, 0], [7, 0.95, 11, 0], [11, 0.95, 12, 0],
@@ -318,10 +322,10 @@ renderer.setAnimationLoop(() => {
   let steerIn = (held.right ? 1 : 0) - (held.left ? 1 : 0), glance = 0, lookAhead = steerIn;
   if (auto) {
     autoT += dt; const r = route(autoT), ahead = route(autoT + 0.8);   // the rider looks where the bike will be in 0.8 s
-    steerIn = r.steer; $("speed").value = r.speed; glance = r.glance; lookAhead = ahead.steer;
+    steerIn = r.steer; setSpeed(r.speed); glance = r.glance; lookAhead = ahead.steer;
   }
-  if (held.up || held.down) $("speed").value = THREE.MathUtils.clamp(+$("speed").value + (held.up ? 16 : -24) * dt, 0, 40);
-  const target = riding ? +$("speed").value : 0;
+  if (held.up || held.down) setSpeed(targetSpeed + (held.up ? 16 : -24) * dt);
+  const target = riding ? targetSpeed : 0;
   const dv = (target - v) * Math.min(1, dt * 2.5); v += dv;
   for (const w of wheels) w.rotation.z -= (v / WHEEL_R) * dt;
 
