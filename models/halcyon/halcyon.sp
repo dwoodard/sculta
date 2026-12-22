@@ -1,4 +1,5 @@
-# Halcyon v2: long, low red capsule motorcycle slung between two oversized fat wheels. See SPEC.md.
+# Halcyon v3: long, low red capsule motorcycle slung between two oversized fat wheels, open mid-section
+# with trellis frame, finned V-twin and chrome exhaust. See SPEC.md.
 # Meters, Z-up, X forward, wheels on the ground at z=0.
 wr = 0.37
 tr = 0.12
@@ -14,13 +15,19 @@ def side(pts, w) = extrude2d(pts, -w / 2, w / 2) | rot(90, 0, 0)
 def xsect(pts, x0, x1) = extrude2d(pts, x0, x1) | rot(90, 0, 0) | rot(0, 0, 90)
 def well(x, k) = cyl(wr + 0.02, 2 * (tr * k + 0.055), segs=56, axis=y, at=(x, 0, wr))
 
-# Wheels: fat smooth tires, big domed red hub covers, thin silver ring where cover meets tire.
-def tire(x, k) = torus(wr - tr, tr, segs=64, rings=20, rot=(90, 0, 0), at=(x, 0, wr)) | scale(1, k, 1)
+# Wheels: fat tires with tread grooves and gold sidewall stripes, domed red hub covers, silver ring at the tire.
+def tire(x, k) = torus(wr - tr, tr, segs=64, rings=20, rot=(90, 0, 0), at=(x, 0, wr))
+  | cut([torus(wr - tr + sqrt(tr * tr - g * g), 0.007, segs=64, rings=8, rot=(90, 0, 0), at=(x, g, wr)) for g in [-0.04, 0, 0.04]])
+  | scale(1, k, 1)
 def dome(x, k) = revolve([(0, -(tr * k + 0.035)), (0.13, -(tr * k + 0.03)), (0.24, -(tr * k + 0.012)), (0.30, -(tr * k - 0.02)), (0.30, tr * k - 0.02), (0.24, tr * k + 0.012), (0.13, tr * k + 0.03), (0, tr * k + 0.035)], segs=64)
   | rot(90, 0, 0) | move(x, 0, wr)
+  | cut([torus(0.20, 0.007, segs=64, rings=8, rot=(90, 0, 0), at=(x, s * (tr * k + 0.019), wr)) for s in [-1, 1]])
+def ports(x, k) = [cyl(0.022, 0.03, segs=20, axis=y, at=(x + 0.13 * cos(pi * (i // 2) / 3), (2 * (i % 2) - 1) * (tr * k + 0.03), wr + 0.13 * sin(pi * (i // 2) / 3))) for i in range(12)]
 def ring(x, k) = [torus(0.30, 0.01, segs=64, rings=8, rot=(90, 0, 0), at=(x, s * (tr * k - 0.012), wr)) for s in [-1, 1]]
+def stripe(x, k) = [torus(0.33, 0.006, segs=64, rings=8, rot=(90, 0, 0), at=(x, s * k * 0.0894, wr)) for s in [-1, 1]]
 tires = [tire(fx, kf), tire(rx, kr)] | mat("rubber", color=(0.05, 0.05, 0.06), roughness=0.9)
-hubs = [dome(fx, kf), dome(rx, kr)] | mat("red_paint", color=(0.88, 0.16, 0.08), metallic=0.3, roughness=0.2)
+stripes = stripe(fx, kf) + stripe(rx, kr) | mat("gold", color=(0.85, 0.65, 0.2), metallic=0.6, roughness=0.35)
+hubs = [dome(fx, kf) | cut(ports(fx, kf)), dome(rx, kr)] | mat("red_paint", color=(0.88, 0.16, 0.08), metallic=0.3, roughness=0.2)
 rims = ring(fx, kf) + ring(rx, kr) | mat("chrome", color=(0.8, 0.82, 0.85), metallic=1.0, roughness=0.12)
 hub_caps = [cyl(0.055, 0.03, segs=32, axis=y, at=(rx + 0.08, s * (tr * kr + 0.03), wr + 0.17)) | bevel(outer_rim, 0.01) for s in [-1, 1]]
   | mat("chrome", color=(0.8, 0.82, 0.85), metallic=1.0, roughness=0.12)
@@ -34,20 +41,23 @@ fairing_upper = side([(0.20, 0.60), (0.99, 0.60), (1.00, 0.70), (0.95, 0.80), (0
 fairing_lower = side([(0.24, 0.26), (0.53, 0.42), (0.98, 0.42), (1.03, 0.50), (1.02, 0.62), (0.97, 0.72), (0.22, 0.72)], 0.47)
   | bevel(all, 0.03, segs=3)
   | cut(well(fx, kf))
+  | cut([box(0.014, 0.03, 0.12, at=(0.30 + 0.04 * (i // 2), (2 * (i % 2) - 1) * 0.235, 0.55)) for i in range(8)])
   | mat("red_paint", color=(0.88, 0.16, 0.08), metallic=0.3, roughness=0.2)
+sensors = [cyl(0.025, 0.012, segs=24, axis=y, at=(0.75, s * 0.238, 0.64)) | bevel(outer_rim, 0.004) for s in [-1, 1]]
+  | mat("chrome", color=(0.8, 0.82, 0.85), metallic=1.0, roughness=0.12)
 
 # Stepped tank on the upper body, raised faceted center ridge.
 tank = [side([(0.30, 0.82), (0.30, 0.93), (0.50, 0.96), (0.80, 0.88), (0.90, 0.82)], 0.30) | bevel(all, 0.02, segs=2),
         side([(0.36, 0.93), (0.36, 1.00), (0.48, 1.02), (0.72, 0.95), (0.72, 0.91)], 0.14) | bevel(all, 0.015, segs=2)]
   | mat("red_paint", color=(0.88, 0.16, 0.08), metallic=0.3, roughness=0.2)
 
-# Windscreen: thin clear sheet, open at the bottom and rear, tapered in plan, center dip between two horns.
+# Windscreen: thin smoked sheet, open at the bottom and rear, tapered in plan, center dip between two horns.
 _scr = side([(0.40, 0.80), (0.97, 0.80), (0.88, 0.89), (0.76, 0.99), (0.62, 1.09), (0.50, 1.19), (0.44, 1.23), (0.40, 1.23)], 0.42)
   | intersect(extrude2d([(0.3, -0.21), (0.5, -0.21), (1.0, -0.14), (1.0, 0.14), (0.5, 0.21), (0.3, 0.21)], 0, 1.5))
 screen = _scr
   | cut(_scr | move(-0.40, 0, -0.80) | scale(1.045, 0.97, 0.985) | move(0.37, 0, 0.79))
   | cut(cyl(0.16, 0.8, segs=40, axis=x, at=(0.55, 0, 1.25)))
-  | mat("clear_glass", color=(0.85, 0.93, 0.97, 0.25), alpha=0.25, transmission=0.8, roughness=0.03, double_sided=true)
+  | mat("smoke_glass", color=(0.06, 0.06, 0.08, 0.6), alpha=0.6, transmission=0.3, roughness=0.04, double_sided=true)
 
 # Handlebar: short bar, fat grips angled back and down, ending just past the screen.
 bar = tube([(0.44, -0.20, 1.02), (0.44, 0.20, 1.02)], r=0.016)
@@ -55,32 +65,46 @@ bar = tube([(0.44, -0.20, 1.02), (0.44, 0.20, 1.02)], r=0.016)
 grips = [tube([(0.44, s * 0.19, 1.02), (0.41, s * 0.31, 1.0)], r=0.026) for s in [-1, 1]]
   | mat("grip_black", color=(0.06, 0.06, 0.07), roughness=0.8)
 
-# Seat tub: pinched mid body with low side walls.
-spine = side([(-0.46, 0.44), (0.30, 0.44), (0.30, 0.68), (-0.46, 0.66)], 0.42)
-  | bevel(all, 0.03, segs=3)
+# Open mid-section. Trellis frame: top and bottom rails per side joined by zigzag diagonals.
+def rails(s) = [tube([(0.30, s * 0.145, 0.60), (-0.44, s * 0.145, 0.58)], r=0.012), tube([(0.30, s * 0.145, 0.43), (-0.44, s * 0.145, 0.44)], r=0.012)]
+def zig(s) = [tube([(0.28 - 0.17 * j, s * 0.145, 0.595), (0.195 - 0.17 * j, s * 0.145, 0.435)], r=0.01) for j in range(4)]
+def zag(s) = [tube([(0.195 - 0.17 * j, s * 0.145, 0.435), (0.11 - 0.17 * j, s * 0.145, 0.595)], r=0.01) for j in range(4)]
+frame = rails(1) + rails(-1) + zig(1) + zig(-1) + zag(1) + zag(-1) | mat("frame_black", color=(0.05, 0.05, 0.06), metallic=0.6, roughness=0.45)
+seat_base = side([(0.22, 0.57), (0.22, 0.63), (-0.50, 0.63), (-0.50, 0.57)], 0.32) | bevel(all, 0.01)
   | mat("red_paint", color=(0.88, 0.16, 0.08), metallic=0.3, roughness=0.2)
 
-# Keel: faceted V-bottom, lowest under the seat front, rising to the chin and to the swingarm pivot.
-keel = side([(0.42, 0.40), (0.28, 0.26), (0.08, 0.15), (-0.12, 0.15), (-0.46, 0.46), (-0.46, 0.52), (0.42, 0.52)], 0.40)
-  | intersect(xsect([(-0.05, 0.08), (0.05, 0.08), (0.20, 0.36), (0.20, 0.60), (-0.20, 0.60), (-0.20, 0.36)], -0.6, 0.6))
-  | mat("red_paint", color=(0.88, 0.16, 0.08), metallic=0.3, roughness=0.2)
-keel_strip = tube([(0.36, 0, 0.36), (0.26, 0, 0.27), (0.08, 0, 0.17), (-0.12, 0, 0.17), (-0.40, 0, 0.43)], r=0.022)
+# Engine: V-twin. Rounded crankcase, two finned cylinders leaning 30 degrees fore and aft, heads under the seat.
+crankcase = box(0.40, 0.24, 0.22, at=(-0.02, 0, 0.30)) | bevel(all, 0.03, segs=3)
+  | mat("alloy", color=(0.62, 0.63, 0.66), metallic=0.9, roughness=0.35)
+def jug(p, bx) = ([cyl(0.05, 0.22, segs=32, at=(0, 0, 0.11))] + [cyl(0.075, 0.007, segs=32, at=(0, 0, 0.03 + 0.022 * i)) for i in range(8)]) | rot(0, p, 0) | move(bx, 0, 0.40)
+cylinders = [jug(30, 0.03), jug(-30, -0.07)] | mat("fin_dark", color=(0.12, 0.12, 0.13), metallic=0.7, roughness=0.4)
+heads = [box(0.12, 0.12, 0.05, at=(0, 0, 0.235)) | bevel(all, 0.012) | rot(0, p, 0) | move(bx, 0, 0.40) for (p, bx) in [(30, 0.03), (-30, -0.07)]]
+  | mat("alloy", color=(0.62, 0.63, 0.66), metallic=0.9, roughness=0.35)
+covers = [cyl(0.07, 0.02, segs=40, axis=y, at=(-0.02, s * 0.128, 0.30)) | bevel(outer_rim, 0.008, segs=2)
+          | cut(box(0.16, 0.012, 0.012, at=(-0.02, s * 0.138, 0.30))) for s in [-1, 1]]
+  | mat("chrome", color=(0.8, 0.82, 0.85), metallic=1.0, roughness=0.12)
+
+# Exhaust: two chrome headers merging into one right-side muffler under the swingarm.
+headers = [tube([(0.16, 0.04, 0.56), (0.19, 0.08, 0.45), (0.19, 0.15, 0.30), (0.14, 0.18, 0.20), (-0.05, 0.20, 0.16), (-0.30, 0.25, 0.18), (-0.42, 0.30, 0.21)], r=0.022),
+           tube([(-0.22, 0.04, 0.56), (-0.28, 0.10, 0.48), (-0.34, 0.18, 0.34), (-0.38, 0.26, 0.24), (-0.43, 0.30, 0.21)], r=0.022)]
+  | mat("chrome", color=(0.8, 0.82, 0.85), metallic=1.0, roughness=0.12)
+muffler = cyl(0.06, 0.42, segs=40, axis=x, at=(-0.62, 0.30, 0.21)) | bevel(outer_rim, 0.012, segs=2)
+  | cut(cyl(0.04, 0.1, segs=32, axis=x, at=(-0.83, 0.30, 0.21)))
+  | mat("titanium", color=(0.35, 0.36, 0.40), metallic=0.95, roughness=0.25)
+skid = side([(0.30, 0.27), (0.14, 0.12), (-0.24, 0.12), (-0.42, 0.26), (-0.36, 0.28), (-0.20, 0.18), (0.10, 0.18), (0.24, 0.29)], 0.26)
+  | bevel(all, 0.01)
   | mat("gunmetal", color=(0.22, 0.23, 0.26), metallic=0.85, roughness=0.35)
-
-# Flank details: slotted silver engine covers, small red pods, chrome grab rings.
-covers = [cyl(0.085, 0.03, segs=40, axis=y, at=(-0.28, s * 0.215, 0.44)) | bevel(outer_rim, 0.012, segs=2)
-          | cut(box(0.2, 0.012, 0.012, at=(-0.28, s * 0.23, 0.44))) for s in [-1, 1]]
-  | mat("chrome", color=(0.8, 0.82, 0.85), metallic=1.0, roughness=0.12)
-pods = [sphere(1, segs=32, rings=16) | scale(0.07, 0.05, 0.07) | move(-0.12, s * 0.17, 0.30) for s in [-1, 1]]
-  | mat("red_paint", color=(0.88, 0.16, 0.08), metallic=0.3, roughness=0.2)
-grab_rings = [torus(0.045, 0.008, segs=32, rings=8, rot=(90, 0, 0), at=(0.10, s * 0.216, 0.56)) for s in [-1, 1]]
-  | mat("chrome", color=(0.8, 0.82, 0.85), metallic=1.0, roughness=0.12)
 
 # Black bucket seat: low pan, tall backrest leaning back, cushion seams.
 seat = side([(0.20, 0.62), (0.20, 0.70), (0.10, 0.72), (-0.28, 0.70), (-0.34, 0.74), (-0.40, 0.88), (-0.46, 1.04), (-0.53, 1.07), (-0.57, 0.96), (-0.52, 0.60)], 0.34)
   | bevel(all, 0.03, segs=3)
   | cut(box(0.014, 0.5, 0.05), at=[(-0.06, 0, 0.72), (-0.34, 0, 0.75)])
+  | cut(box(0.50, 0.012, 0.03), at=[(-0.06, -0.07, 0.72), (-0.06, 0.07, 0.72)])
+  | cut(box(0.04, 0.012, 0.36, rot=(0, -20, 0)), at=[(-0.44, -0.07, 0.90), (-0.44, 0.07, 0.90)])
   | mat("seat_black", color=(0.07, 0.07, 0.08), roughness=0.7)
+
+leds = [tube([(-0.35, s * 0.172, 0.75), (-0.41, s * 0.172, 0.90), (-0.465, s * 0.172, 1.04)], r=0.007) for s in [-1, 1]]
+  | mat("blue_led", color=(0.2, 0.5, 1.0), emissive=(0.2, 0.5, 1.0), emissive_strength=4)
 
 # Tail: narrow rounded hood arching around the backrest, then a long fender sloping over the rear tire.
 _hood = side([(-0.42, 0.60), (-0.44, 0.95), (-0.48, 1.08), (-0.54, 1.13), (-0.64, 1.12), (-0.70, 1.04), (-0.70, 0.60)], 0.40)

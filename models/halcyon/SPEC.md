@@ -98,3 +98,18 @@ Leave them out of the geometry. If you want them later, add them as decal slots 
    - Side: both tires are exposed front and rear, and the keel is visible.
    - Rear: the swingarm arms are visible, and the tail is narrower than the rear tire at its peak.
    - Top: the body is pinched at the seat.
+
+## 13. v3 detail pass: realistic, mechanical
+Applies on top of sections 1-12 and replaces what it contradicts. Target: a production-grade render look, with exposed mechanicals in the middle and dense surface detail.
+
+1. **Open mid-section.** Remove the solid seat tub and keel. Between the fairing (x≈+0.22) and the tail (x≈-0.44) the bike is open, and you can see through it to:
+   - **Trellis frame:** black steel tubes (r≈1 cm) on each side at y≈±0.145. A top rail (z≈0.60) and a bottom rail (z≈0.43) are joined by zigzag diagonals, running from the fairing back to the swingarm pivot.
+   - **Engine:** a V-twin. A rounded aluminum crankcase (0.40 × 0.24 × 0.22 m, centered x≈-0.02, z≈0.30) with two finned cylinders leaning 30° fore and aft. Each cylinder has a stack of thin dark cooling fins and a cylinder head on top that stops just under the seat. A slotted chrome cover sits on each side of the crankcase.
+   - **Exhaust:** two chrome header pipes. The front one drops behind the fairing chin and runs under the crankcase. The rear one drops straight back. Both merge into one muffler on the right side (y≈+0.30, z≈0.21), running back under the swingarm toward the rear axle, with an open dark tip.
+   - **Skid plate:** a bent gunmetal plate under the crankcase that continues the fairing chin line.
+   - **Seat base:** a thin red plate under the seat, sitting on the top rails.
+2. **Windscreen:** smoked dark tint (near-black, alpha about 0.6) instead of clear. Same shape.
+3. **Tires:** three circumferential tread grooves and a thin gold stripe ring on each sidewall.
+4. **Hub domes:** an inset groove ring at about 0.20 m radius. On the front dome only, a circle of six shallow round ports at about 0.13 m radius.
+5. **Seat:** quilted. Two lengthwise grooves on the pan and the backrest in addition to the cross seams. A thin blue LED strip runs up each side edge of the backrest.
+6. **Fairing:** four vertical vent slots on each lower flank behind the front wheel, and a small chrome sensor disc on each flank above the wheel.
