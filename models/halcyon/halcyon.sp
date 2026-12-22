@@ -1,4 +1,4 @@
-# Halcyon v3: long, low red capsule motorcycle slung between two oversized fat wheels, open mid-section
+# Halcyon v4: long, low red capsule motorcycle slung between two oversized fat wheels, open mid-section
 # with trellis frame, finned V-twin and chrome exhaust. See SPEC.md.
 # Meters, Z-up, X forward, wheels on the ground at z=0.
 wr = 0.37
@@ -48,21 +48,21 @@ sensors = [cyl(0.025, 0.012, segs=24, axis=y, at=(0.75, s * 0.238, 0.64)) | beve
 
 # Stepped tank on the upper body, raised faceted center ridge.
 tank = [side([(0.30, 0.82), (0.30, 0.93), (0.50, 0.96), (0.80, 0.88), (0.90, 0.82)], 0.30) | bevel(all, 0.02, segs=2),
-        side([(0.36, 0.93), (0.36, 1.00), (0.48, 1.02), (0.72, 0.95), (0.72, 0.91)], 0.14) | bevel(all, 0.015, segs=2)]
+        side([(0.46, 0.93), (0.46, 0.97), (0.55, 0.99), (0.76, 0.94), (0.76, 0.90)], 0.14) | bevel(all, 0.015, segs=2)]
   | mat("red_paint", color=(0.88, 0.16, 0.08), metallic=0.3, roughness=0.2)
 
 # Windscreen: thin smoked sheet, open at the bottom and rear, tapered in plan, center dip between two horns.
-_scr = side([(0.40, 0.80), (0.97, 0.80), (0.88, 0.89), (0.76, 0.99), (0.62, 1.09), (0.50, 1.19), (0.44, 1.23), (0.40, 1.23)], 0.42)
-  | intersect(extrude2d([(0.3, -0.21), (0.5, -0.21), (1.0, -0.14), (1.0, 0.14), (0.5, 0.21), (0.3, 0.21)], 0, 1.5))
+_scr = side([(0.50, 0.80), (0.97, 0.80), (0.88, 0.89), (0.76, 0.99), (0.64, 1.08), (0.56, 1.15), (0.52, 1.18), (0.50, 1.18)], 0.42)
+  | intersect(extrude2d([(0.4, -0.21), (0.5, -0.21), (1.0, -0.14), (1.0, 0.14), (0.5, 0.21), (0.4, 0.21)], 0, 1.5))
 screen = _scr
-  | cut(_scr | move(-0.40, 0, -0.80) | scale(1.045, 0.97, 0.985) | move(0.37, 0, 0.79))
-  | cut(cyl(0.16, 0.8, segs=40, axis=x, at=(0.55, 0, 1.25)))
+  | cut(_scr | move(-0.50, 0, -0.80) | scale(1.051, 0.97, 0.985) | move(0.47, 0, 0.79))
+  | cut(cyl(0.12, 0.8, segs=40, axis=x, at=(0.60, 0, 1.22)))
   | mat("smoke_glass", color=(0.06, 0.06, 0.08, 0.6), alpha=0.6, transmission=0.3, roughness=0.04, double_sided=true)
 
-# Handlebar: short bar, fat grips angled back and down, ending just past the screen.
-bar = tube([(0.44, -0.20, 1.02), (0.44, 0.20, 1.02)], r=0.016)
+# Clip-on grips: stubs rise from the fairing top edge outside the screen; grips angle 15 deg down, 10 deg back.
+clipons = [tube([(0.62, s * 0.205, 0.82), (0.615, s * 0.215, 0.88), (0.61, s * 0.225, 0.925)], r=0.016) for s in [-1, 1]]
   | mat("gunmetal", color=(0.22, 0.23, 0.26), metallic=0.85, roughness=0.35)
-grips = [tube([(0.44, s * 0.19, 1.02), (0.41, s * 0.31, 1.0)], r=0.026) for s in [-1, 1]]
+grips = [tube([(0.61, s * 0.22, 0.925), (0.58, s * 0.34, 0.895)], r=0.026) for s in [-1, 1]]
   | mat("grip_black", color=(0.06, 0.06, 0.07), roughness=0.8)
 
 # Open mid-section. Trellis frame: top and bottom rails per side joined by zigzag diagonals.
@@ -70,7 +70,10 @@ def rails(s) = [tube([(0.30, s * 0.145, 0.60), (-0.44, s * 0.145, 0.58)], r=0.01
 def zig(s) = [tube([(0.28 - 0.17 * j, s * 0.145, 0.595), (0.195 - 0.17 * j, s * 0.145, 0.435)], r=0.01) for j in range(4)]
 def zag(s) = [tube([(0.195 - 0.17 * j, s * 0.145, 0.435), (0.11 - 0.17 * j, s * 0.145, 0.595)], r=0.01) for j in range(4)]
 frame = rails(1) + rails(-1) + zig(1) + zig(-1) + zag(1) + zag(-1) | mat("frame_black", color=(0.05, 0.05, 0.06), metallic=0.6, roughness=0.45)
-seat_base = side([(0.22, 0.57), (0.22, 0.63), (-0.50, 0.63), (-0.50, 0.57)], 0.32) | bevel(all, 0.01)
+# Knee panels close the mid-section above z=0.45: shallow knee recesses, a window showing the cylinder fins.
+knee_panels = side([(0.24, 0.45), (0.24, 0.62), (-0.42, 0.60), (-0.42, 0.45)], 0.40) | bevel(all, 0.02, segs=2)
+  | cut(box(0.15, 0.06, 0.18), at=[(0.125, 0.20, 0.62), (0.125, -0.20, 0.62)])
+  | cut(box(0.26, 0.5, 0.10, at=(-0.03, 0, 0.52)))
   | mat("red_paint", color=(0.88, 0.16, 0.08), metallic=0.3, roughness=0.2)
 
 # Engine: V-twin. Rounded crankcase, two finned cylinders leaning 30 degrees fore and aft, heads under the seat.
@@ -85,31 +88,39 @@ covers = [cyl(0.07, 0.02, segs=40, axis=y, at=(-0.02, s * 0.128, 0.30)) | bevel(
   | mat("chrome", color=(0.8, 0.82, 0.85), metallic=1.0, roughness=0.12)
 
 # Exhaust: two chrome headers merging into one right-side muffler under the swingarm.
-headers = [tube([(0.16, 0.04, 0.56), (0.19, 0.08, 0.45), (0.19, 0.15, 0.30), (0.14, 0.18, 0.20), (-0.05, 0.20, 0.16), (-0.30, 0.25, 0.18), (-0.42, 0.30, 0.21)], r=0.022),
-           tube([(-0.22, 0.04, 0.56), (-0.28, 0.10, 0.48), (-0.34, 0.18, 0.34), (-0.38, 0.26, 0.24), (-0.43, 0.30, 0.21)], r=0.022)]
+headers = [tube([(0.16, 0.04, 0.56), (0.19, 0.08, 0.45), (0.20, 0.12, 0.30), (0.15, 0.14, 0.18), (-0.05, 0.16, 0.15), (-0.30, 0.18, 0.15), (-0.42, 0.26, 0.18), (-0.47, 0.30, 0.21)], r=0.022),
+           tube([(-0.22, 0.04, 0.56), (-0.28, 0.08, 0.46), (-0.32, 0.10, 0.30), (-0.36, 0.14, 0.20), (-0.42, 0.24, 0.18), (-0.48, 0.30, 0.21)], r=0.022)]
   | mat("chrome", color=(0.8, 0.82, 0.85), metallic=1.0, roughness=0.12)
-muffler = cyl(0.06, 0.42, segs=40, axis=x, at=(-0.62, 0.30, 0.21)) | bevel(outer_rim, 0.012, segs=2)
-  | cut(cyl(0.04, 0.1, segs=32, axis=x, at=(-0.83, 0.30, 0.21)))
+muffler = cyl(0.06, 0.42, segs=40, axis=x, at=(-0.68, 0.30, 0.21)) | bevel(outer_rim, 0.012, segs=2)
+  | cut(cyl(0.04, 0.1, segs=32, axis=x, at=(-0.89, 0.30, 0.21)))
   | mat("titanium", color=(0.35, 0.36, 0.40), metallic=0.95, roughness=0.25)
+
+# Rear-set footpegs on brackets off the lower frame rail; slotted heel guard on the exhaust side.
+pegs = [cyl(0.013, 0.10, segs=20, axis=y, at=(-0.14, s * 0.25, 0.30)) | cut([cyl(0.016, 0.004, segs=20, axis=y, at=(-0.14, s * (0.21 + 0.02 * i), 0.30)) for i in range(5)]) for s in [-1, 1]]
+  | mat("alloy", color=(0.62, 0.63, 0.66), metallic=0.9, roughness=0.35)
+peg_brackets = [box(0.04, 0.05, 0.17, at=(-0.14, s * 0.175, 0.37)) | bevel(all, 0.008) for s in [-1, 1]]
+  | mat("frame_black", color=(0.05, 0.05, 0.06), metallic=0.6, roughness=0.45)
+heel_guard = box(0.20, 0.006, 0.10, at=(-0.24, 0.195, 0.36)) | bevel(vertical, 0.02)
+  | cut(box(0.012, 0.02, 0.06), at=[(-0.31 + 0.035 * i, 0.195, 0.36) for i in range(5)])
+  | mat("gunmetal", color=(0.22, 0.23, 0.26), metallic=0.85, roughness=0.35)
 skid = side([(0.30, 0.27), (0.14, 0.12), (-0.24, 0.12), (-0.42, 0.26), (-0.36, 0.28), (-0.20, 0.18), (0.10, 0.18), (0.24, 0.29)], 0.26)
   | bevel(all, 0.01)
   | mat("gunmetal", color=(0.22, 0.23, 0.26), metallic=0.85, roughness=0.35)
 
-# Black bucket seat: low pan, tall backrest leaning back, cushion seams.
-seat = side([(0.20, 0.62), (0.20, 0.70), (0.10, 0.72), (-0.28, 0.70), (-0.34, 0.74), (-0.40, 0.88), (-0.46, 1.04), (-0.53, 1.07), (-0.57, 0.96), (-0.52, 0.60)], 0.34)
-  | bevel(all, 0.03, segs=3)
-  | cut(box(0.014, 0.5, 0.05), at=[(-0.06, 0, 0.72), (-0.34, 0, 0.75)])
-  | cut(box(0.50, 0.012, 0.03), at=[(-0.06, -0.07, 0.72), (-0.06, 0.07, 0.72)])
-  | cut(box(0.04, 0.012, 0.36, rot=(0, -20, 0)), at=[(-0.44, -0.07, 0.90), (-0.44, 0.07, 0.90)])
+# Seat: low quilted pan with side bolsters, low padded bum-stop backed by the tail hood.
+seat = [side([(0.18, 0.62), (0.18, 0.67), (0.10, 0.69), (-0.38, 0.69), (-0.40, 0.62)], 0.36) | bevel(all, 0.025, segs=3)
+        | cut(box(0.014, 0.5, 0.04), at=[(-0.02, 0, 0.69), (-0.20, 0, 0.69)])
+        | cut(box(0.50, 0.012, 0.03, at=(-0.10, 0, 0.69)), at=[(-0.10, -0.07, 0.69), (-0.10, 0.07, 0.69)]),
+        side([(-0.38, 0.64), (-0.38, 0.84), (-0.41, 0.86), (-0.46, 0.86), (-0.46, 0.64)], 0.32) | bevel(all, 0.02, segs=3)]
   | mat("seat_black", color=(0.07, 0.07, 0.08), roughness=0.7)
-
-leds = [tube([(-0.35, s * 0.172, 0.75), (-0.41, s * 0.172, 0.90), (-0.465, s * 0.172, 1.04)], r=0.007) for s in [-1, 1]]
+bolsters = [sphere(1, segs=32, rings=16) | scale(0.25, 0.035, 0.03) | move(-0.10, s * 0.165, 0.69) for s in [-1, 1]]
+  | mat("seat_black", color=(0.07, 0.07, 0.08), roughness=0.7)
+leds = [tube([(-0.375, s * 0.15, 0.68), (-0.375, s * 0.15, 0.83)], r=0.006) for s in [-1, 1]]
   | mat("blue_led", color=(0.2, 0.5, 1.0), emissive=(0.2, 0.5, 1.0), emissive_strength=4)
 
-# Tail: narrow rounded hood arching around the backrest, then a long fender sloping over the rear tire.
+# Tail: narrow rounded hood rising behind the rider's lower back, then a long fender sloping over the rear tire.
 _hood = side([(-0.42, 0.60), (-0.44, 0.95), (-0.48, 1.08), (-0.54, 1.13), (-0.64, 1.12), (-0.70, 1.04), (-0.70, 0.60)], 0.40)
   | intersect(union([cyl(0.20, 0.6, segs=40, axis=x, at=(-0.56, 0, 0.93)), box(0.6, 0.40, 0.40, at=(-0.56, 0, 0.73))]))
-  | cut(box(0.12, 0.35, 0.42, rot=(0, -20, 0), at=(-0.47, 0, 0.87)))
 _fender = side([(-0.50, 0.46), (-0.56, 1.08), (-0.72, 1.00), (-0.88, 0.90), (-1.00, 0.82), (-1.07, 0.77), (-1.09, 0.73), (-1.05, 0.70), (-0.90, 0.62), (-0.70, 0.50)], 0.48)
   | bevel(all, 0.03, segs=3)
 tail = union([_hood, _fender]) | cut(well(rx, kr))
@@ -131,3 +142,11 @@ top_lamp = sphere(0.04, segs=24, rings=12) | scale(1.4, 1, 0.8) | move(-0.58, 0,
   | mat("amber_lamp", color=(1.0, 0.6, 0.15), emissive=(1.0, 0.55, 0.1), emissive_strength=3)
 taillight = box(0.02, 0.24, 0.03, at=(-1.09, 0, 0.745)) | bevel(vertical, 0.008)
   | mat("red_lamp", color=(1.0, 0.15, 0.1), emissive=(1.0, 0.1, 0.05), emissive_strength=4)
+
+# Fit check: hidden 1.75 m rider in a 35-degree tuck (SPEC section 14). Not exported.
+_r_core = [sphere(1, segs=24, rings=12) | scale(0.10, 0.17, 0.11) | move(-0.29, 0, 0.80), tube([(-0.28, 0, 0.84), (0.11, 0, 1.06)], r=0.12), tube([(0.13, 0, 1.10), (0.24, 0, 1.19)], r=0.05), sphere(0.11, segs=24, rings=12) | move(0.28, 0, 1.24)]
+_r_arms = [tube([(0.13, s * 0.19, 1.08), (0.37, s * 0.28, 0.90), (0.59, s * 0.30, 0.915)], r=0.045) for s in [-1, 1]]
+_r_thighs = [tube([(-0.30, s * 0.10, 0.78), (0.13, s * 0.25, 0.66)], r=0.07) for s in [-1, 1]]
+_r_shins = [tube([(0.13, s * 0.25, 0.66), (-0.20, s * 0.27, 0.37)], r=0.06) for s in [-1, 1]]
+_r_feet = [tube([(-0.22, s * 0.26, 0.36), (-0.06, s * 0.26, 0.32)], r=0.045) for s in [-1, 1]]
+_rider = union(_r_core + _r_arms + _r_thighs + _r_shins + _r_feet)

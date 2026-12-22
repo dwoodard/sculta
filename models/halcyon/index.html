@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Halcyon</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #15171c; font-family: system-ui, sans-serif; }
+  #bar { position: fixed; left: 12px; top: 10px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: #1d2027e6;
+         padding: 8px 12px; border-radius: 10px; box-shadow: 0 1px 6px #0008; font-size: 13px; color: #dde; transition: opacity .4s; }
+  #bar label { display: flex; align-items: center; gap: 6px; }
+  #bar input[type=range] { width: 120px; }
+  #bar button { font: inherit; padding: 4px 10px; border: 1px solid #fff3; border-radius: 6px; background: #2a2e37; cursor: pointer; color: #dde; }
+  #bar button.on { background: #d8402a; color: #fff; border-color: #d8402a; }
+  #info { position: fixed; left: 12px; bottom: 10px; font-size: 12px; color: #ccd; background: #1d2027c8; padding: 6px 10px; border-radius: 6px; transition: opacity .4s; }
+  body.idle #bar, body.idle #info { opacity: 0; pointer-events: none; }
+  body.idle canvas { cursor: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="bar">
+  <button id="night">Night</button>
+  <button id="ride">Ride</button>
+  <label>Speed <input id="speed" type="range" min="0" max="40" step="0.5" value="12"></label>
+  <button id="orbit">Auto orbit</button>
+  <button id="fs">Full screen ↵</button>
+</div>
+<div id="info">Drag to orbit · scroll to zoom · right-drag to pan</div>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+const WHEEL_R = 0.37, AXLE_X = 0.9;   // from SPEC.md, in GLB (Y-up, +X forward) coordinates
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pm = new THREE.PMREMGenerator(renderer);
+scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x30303a, 0.6);
+const key = new THREE.DirectionalLight(0xffffff, 2.6);
+key.position.set(3, 6, 4); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 20 });
+key.shadow.bias = -0.0003; key.shadow.normalBias = 0.02; key.shadow.radius = 4;
+const rim = new THREE.DirectionalLight(0xffb7a0, 1.2); rim.position.set(-4, 3, -3);
+scene.add(hemi, key, rim);
+
+// floor: concrete with painted lane lines, scrolls under the bike in ride mode
+const floorTex = (() => {
+  const c = document.createElement("canvas"); c.width = c.height = 512; const g = c.getContext("2d");
+  g.fillStyle = "#3a3c42"; g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 9000; i++) { const v = 50 + Math.random() * 20; g.fillStyle = `rgb(${v},${v},${v + 4})`; g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2); }
+  g.fillStyle = "#c9c4b4"; g.fillRect(0, 250, 300, 12);           // dashed center line along X
+  g.fillStyle = "#2c2e33"; g.fillRect(0, 0, 512, 3); g.fillRect(0, 0, 3, 512); // slab joints
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(30, 30); t.anisotropy = 8; return t;
+})();
+const TILE = 120 / 30;   // floor size / repeat = metres per texture tile
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.55, metalness: 0.0 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.05, 200);
+camera.position.set(3.2, 1.4, 3.6);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.55, 0); controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.49;
+controls.minDistance = 1; controls.maxDistance = 14; controls.autoRotateSpeed = 0.9;
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.4, 0.9);
+composer.addPass(bloom); composer.addPass(new OutputPass());
+
+// night lights, attached to the bike once loaded
+const headSpot = new THREE.SpotLight(0xfff0d8, 0, 25, 0.45, 0.6, 1.2);
+headSpot.castShadow = true; headSpot.shadow.mapSize.set(1024, 1024);
+const tailGlow = new THREE.PointLight(0xff2010, 0, 2.5, 1.5);
+const ledGlow = new THREE.PointLight(0x3060ff, 0, 1.4, 1.5);
+const lampMats = [];
+const wheels = [];
+
+// split a mesh that holds both wheels into a front and a rear mesh, each parented to a pivot at its axle
+function splitWheels(mesh, pivots) {
+  const geo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+  const pos = geo.attributes.position, attrs = Object.keys(geo.attributes);
+  const keep = { front: [], rear: [] };
+  for (let t = 0; t < pos.count; t += 3) (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2) > 0 ? keep.front : keep.rear).push(t);
+  for (const side of ["front", "rear"]) {
+    const g = new THREE.BufferGeometry(), tris = keep[side];
+    for (const a of attrs) {
+      const src = geo.attributes[a], n = src.itemSize, out = new Float32Array(tris.length * 3 * n);
+      tris.forEach((t, i) => { for (let k = 0; k < 3 * n; k++) out[i * 3 * n + k] = src.array[t * n + k]; });
+      g.setAttribute(a, new THREE.BufferAttribute(out, n, src.normalized));
+    }
+    const p = pivots[side]; g.translate(-p.position.x, -p.position.y, 0);
+    const m = new THREE.Mesh(g, mesh.material); m.name = mesh.name + "_" + side; m.castShadow = m.receiveShadow = true;
+    p.add(m);
+  }
+  mesh.removeFromParent();
+}
+
+new GLTFLoader().load("halcyon.glb", (gltf) => {
+  const bike = gltf.scene; let tris = 0;
+  const pivots = { front: new THREE.Group(), rear: new THREE.Group() };
+  pivots.front.position.set(AXLE_X, WHEEL_R, 0); pivots.rear.position.set(-AXLE_X, WHEEL_R, 0);
+  bike.add(pivots.front, pivots.rear); wheels.push(pivots.front, pivots.rear);
+  const spinning = [];
+  bike.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+    if (/^(tires|rims|hubs|stripes)$/.test(o.name)) spinning.push(o);
+    const m = o.material;
+    if (m.emissive && m.emissive.getHex() !== 0) { m.userData.dayE = m.emissiveIntensity; lampMats.push(m); }
+    if (o.name === "screen") { m.side = THREE.DoubleSide; m.depthWrite = false; }
+    if (o.name === "headlight") {
+      const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+      headSpot.position.copy(c); headSpot.target.position.set(c.x + 6, 0, 0); bike.add(headSpot, headSpot.target);
+    }
+    if (o.name === "taillight") { tailGlow.position.copy(new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3())).x -= 0.08; bike.add(tailGlow); }
+    if (o.name === "leds") { ledGlow.position.copy(new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3())); bike.add(ledGlow); }
+  });
+  for (const o of spinning) splitWheels(o, pivots);
+  scene.add(bike);
+  document.getElementById("info").textContent += ` · ${Math.round(tris / 1000)}k triangles`;
+  setNight(night);
+}, undefined, (e) => { document.getElementById("info").textContent = "Could not load halcyon.glb: " + (e.message || e) + " (serve this folder over http)"; });
+
+// ---- UI -----------------------------------------------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+let night = params.has("night"), riding = params.has("ride");
+
+function setNight(on) {
+  night = on; $("night").classList.toggle("on", on);
+  scene.background = new THREE.Color(on ? 0x07080c : 0x9aa3ae);
+  scene.fog = new THREE.Fog(scene.background, on ? 6 : 10, on ? 30 : 55);
+  scene.environmentIntensity = on ? 0.08 : 0.55;
+  hemi.intensity = on ? 0.05 : 0.6; key.intensity = on ? 0.15 : 2.6; rim.intensity = on ? 0.5 : 1.2;
+  renderer.toneMappingExposure = on ? 1.25 : 1.0;
+  bloom.strength = on ? 0.6 : 0.3; bloom.threshold = on ? 0.85 : 0.95; bloom.radius = on ? 0.25 : 0.4;
+  headSpot.intensity = on ? 40 : 0; tailGlow.intensity = on ? 1.2 : 0; ledGlow.intensity = on ? 0.4 : 0;
+  for (const m of lampMats) m.emissiveIntensity = m.userData.dayE * (on ? 1.6 : 1);
+}
+$("night").onclick = () => setNight(!night);
+$("ride").onclick = () => { riding = !riding; $("ride").classList.toggle("on", riding); };
+$("ride").classList.toggle("on", riding);
+$("orbit").onclick = () => { controls.autoRotate = !controls.autoRotate; $("orbit").classList.toggle("on", controls.autoRotate); };
+setNight(night);
+
+const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function toggleFs() { fsOn() ? (document.exitFullscreen || document.webkitExitFullscreen).call(document) : (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen).call(document.documentElement); }
+$("fs").onclick = toggleFs;
+addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.target.matches("input")) { e.preventDefault(); toggleFs(); } });
+let idle; function wake() { document.body.classList.remove("idle"); clearTimeout(idle); if (fsOn()) idle = setTimeout(() => document.body.classList.add("idle"), 2600); }
+for (const ev of ["mousemove", "pointerdown", "wheel", "keydown"]) addEventListener(ev, wake, { passive: true });
+document.addEventListener("fullscreenchange", wake);
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+});
+
+// ride: speed eases toward the slider value (m/s), wheels roll without slipping, floor scrolls backward
+let v = 0;
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const target = riding ? +$("speed").value : 0;
+  v += (target - v) * Math.min(1, dt * 1.5);
+  for (const w of wheels) w.rotation.z -= (v / WHEEL_R) * dt;
+  floorTex.offset.x = (floorTex.offset.x + (v * dt) / TILE) % 1;
+  controls.update(); composer.render();
+});
+</script>
+</body>
+</html>
