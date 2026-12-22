@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Weeping willow</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe0ee; font-family: system-ui, sans-serif; }
+  #bar { position: fixed; left: 12px; top: 10px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: #ffffffe6;
+         padding: 8px 12px; border-radius: 10px; box-shadow: 0 1px 4px #0003; font-size: 13px; color: #223; transition: opacity .4s; }
+  #bar label { display: flex; align-items: center; gap: 6px; }
+  #bar input[type=range] { width: 120px; }
+  #bar button { font: inherit; padding: 4px 10px; border: 1px solid #0003; border-radius: 6px; background: #fff; cursor: pointer; color: #223; }
+  #bar button.on { background: #2b5fd9; color: #fff; border-color: #2b5fd9; }
+  #info { position: fixed; left: 12px; bottom: 10px; font-size: 12px; color: #223; background: #ffffffc8; padding: 6px 10px; border-radius: 6px; transition: opacity .4s; }
+  body.idle #bar, body.idle #info { opacity: 0; pointer-events: none; }
+  body.idle canvas { cursor: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="bar">
+  <label>Wind <input id="wind" type="range" min="0" max="3" step="0.05" value="1"></label>
+  <label>Sun height <input id="elev" type="range" min="8" max="80" step="1" value="38"></label>
+  <label>Sun direction <input id="azim" type="range" min="0" max="360" step="1" value="215"></label>
+  <button id="peek">See-through leaves</button>
+  <button id="orbit">Auto orbit</button>
+  <button id="fs">Full screen ↵</button>
+</div>
+<div id="info">Drag to orbit · scroll to zoom · right-drag to pan · try the sun behind the tree to see the leaves glow</div>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+// soft sky gradient behind everything
+{
+  const c = document.createElement("canvas"); c.width = 4; c.height = 256; const g = c.getContext("2d"), gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, "#78a9dd"); gr.addColorStop(0.6, "#cfe3f0"); gr.addColorStop(1, "#f4efe0"); g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; scene.background = t;
+}
+scene.fog = new THREE.Fog(0xdde8ee, 30, 90);
+const pm = new THREE.PMREMGenerator(renderer);
+scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.4;
+scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x6d7a42, 0.7));
+const sun = new THREE.DirectionalLight(0xfff0d0, 3.2);
+sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 70 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; sun.shadow.radius = 3;
+scene.add(sun, sun.target); sun.target.position.set(0, 2.5, 0);
+
+// a big lawn around the model's own ground disc
+const lawn = new THREE.Mesh(new THREE.CircleGeometry(80, 64), new THREE.MeshStandardMaterial({ color: 0x5f9a3a, roughness: 1 }));
+lawn.rotation.x = -Math.PI / 2; lawn.position.y = -0.12; lawn.receiveShadow = true; scene.add(lawn);
+
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(17, 6.0, 21);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(1.6, 4.0, 0.0); controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.495; controls.minDistance = 2; controls.maxDistance = 40;
+
+// ---- wind: bend the hanging parts in the vertex shader (weight grows toward the bottom of each strand) ----------------
+let lampPos = null; const ribbonMats = [];
+const wind = { uTime: { value: 0 }, uWind: { value: 1 } };
+function addWind(mat, amp) {
+  mat.defines = Object.assign(mat.defines || {}, { WIND_AMP: amp.toFixed(3) });
+  mat.customProgramCacheKey = () => "wind" + amp;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, wind);
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime; uniform float uWind;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+      {
+        float h = clamp((9.2 - position.y) / 8.7, 0.0, 1.0);
+        float w = pow(h, 1.4) * WIND_AMP * uWind;
+        float ph = position.x * 1.7 + position.z * 2.3;
+        float gust = 0.65 + 0.35 * sin(uTime * 0.35 + position.x * 0.2);
+        float sx = sin(uTime * 1.25 + ph + position.y * 0.8) + 0.45 * sin(uTime * 2.9 + ph * 1.7);
+        float sz = sin(uTime * 1.05 + ph * 0.7 + position.y * 0.6);
+        transformed.x += (sx * 0.17 + 0.14 * gust) * w;
+        transformed.z += (sz * 0.10 + 0.05 * gust) * w;
+      }`);
+  };
+  mat.needsUpdate = true;
+}
+
+new GLTFLoader().load("willow.glb", (gltf) => {
+  const root = gltf.scene; let tris = 0;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    if (/ground/.test(o.name)) { o.visible = false; return; }   // the big lawn below replaces the model's own disc
+    o.castShadow = true; o.receiveShadow = true;
+    tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+    const n = o.material.name || o.name;
+    if (/treehouse_lamp/.test(n)) lampPos = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+    if (/ribbon/.test(n)) { ribbonMats.push(o.material); o.material.side = THREE.DoubleSide; o.material.emissiveIntensity = 0.18; addWind(o.material, 1.0); }
+    else if (/bark_3/.test(n)) addWind(o.material, 0.35);
+    else if (/bark_2/.test(n)) addWind(o.material, 0.15);
+  });
+  scene.add(root);
+  if (lampPos) { const l = new THREE.PointLight(0xffc27a, 6, 6, 1.6); l.position.copy(lampPos); scene.add(l); }
+  document.getElementById("info").textContent += ` · ${Math.round(tris / 1000)}k triangles`;
+}, undefined, (e) => { document.getElementById("info").textContent = "Could not load willow.glb: " + (e.message || e); });
+
+// ---- UI --------------------------------------------------------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+function setSun() {
+  const el = THREE.MathUtils.degToRad(+$("elev").value), az = THREE.MathUtils.degToRad(+$("azim").value), d = 40;
+  sun.position.set(Math.cos(el) * Math.sin(az) * d, Math.sin(el) * d, Math.cos(el) * Math.cos(az) * d);
+  sun.color.setHSL(0.11, 0.9, THREE.MathUtils.lerp(0.78, 0.9, Math.min(1, +$("elev").value / 50)));
+}
+$("elev").oninput = setSun; $("azim").oninput = setSun; setSun();
+$("wind").oninput = () => { wind.uWind.value = +$("wind").value; };
+$("peek").onclick = () => { const on = $("peek").classList.toggle("on"); for (const m of ribbonMats) { m.transparent = on; m.opacity = on ? 0.16 : 1; m.depthWrite = !on; m.needsUpdate = true; } };
+$("orbit").onclick = () => { controls.autoRotate = !controls.autoRotate; $("orbit").classList.toggle("on", controls.autoRotate); };
+controls.autoRotateSpeed = 0.8;
+const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function toggleFs() { fsOn() ? (document.exitFullscreen || document.webkitExitFullscreen).call(document) : (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen).call(document.documentElement); }
+$("fs").onclick = toggleFs;
+addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.target.matches("input")) { e.preventDefault(); toggleFs(); } });
+let idle; function wake() { document.body.classList.remove("idle"); clearTimeout(idle); if (fsOn()) idle = setTimeout(() => document.body.classList.add("idle"), 2600); }
+for (const ev of ["mousemove", "pointerdown", "wheel", "keydown"]) addEventListener(ev, wake, { passive: true });
+document.addEventListener("fullscreenchange", wake);
+addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+if (new URLSearchParams(location.search).has("peek")) setTimeout(() => $("peek").click(), 1500);
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => { wind.uTime.value = clock.getElapsedTime(); controls.update(); renderer.render(scene, camera); });
+</script>
+</body>
+</html>
