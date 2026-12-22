@@ -11,6 +11,10 @@
   #bar input[type=range] { width: 120px; }
   #bar button { font: inherit; padding: 4px 10px; border: 1px solid #fff3; border-radius: 6px; background: #2a2e37; cursor: pointer; color: #dde; }
   #bar button.on { background: #d8402a; color: #fff; border-color: #d8402a; }
+  #views { display: flex; align-items: center; gap: 0; }
+  #views button { border-radius: 0; margin-left: -1px; }
+  #views button:first-child { margin-left: 6px; border-radius: 6px 0 0 6px; }
+  #views button:last-child { border-radius: 0 6px 6px 0; }
   #info { position: fixed; left: 12px; bottom: 10px; font-size: 12px; color: #ccd; background: #1d2027c8; padding: 6px 10px; border-radius: 6px; transition: opacity .4s; }
   body.idle #bar, body.idle #info { opacity: 0; pointer-events: none; }
   body.idle canvas { cursor: none; }
@@ -25,6 +29,10 @@
   <button id="rider">Rider</button>
   <button id="ride">Ride</button>
   <label>Speed <input id="speed" type="range" min="0" max="40" step="0.5" value="12"></label>
+  <span id="views">View
+    <button data-view="three" title="1">¾</button><button data-view="front" title="2">Front</button><button data-view="side" title="3">Side</button><button data-view="rear" title="4">Rear</button><button data-view="top" title="5">Top</button><button data-view="eye" title="6">Rider's eye</button>
+  </span>
+  <button id="chase" title="C">Chase cam</button>
   <button id="orbit">Auto orbit</button>
   <button id="fs">Full screen ↵</button>
 </div>
@@ -188,16 +196,78 @@ addEventListener("resize", () => {
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
 });
 
+// ---- camera presets: eased fly-to, cancelled by any drag -------------------------------------------------------------
+const BASE_FOV = 38;
+const VIEWS = {
+  three: { pos: [3.2, 1.4, 3.6],   target: [0, 0.55, 0] },
+  front: { pos: [4.2, 0.85, 0],    target: [0, 0.6, 0] },
+  side:  { pos: [0, 0.75, 4.6],    target: [0, 0.6, 0] },
+  rear:  { pos: [-4.2, 1.0, 0],    target: [0, 0.6, 0] },
+  top:   { pos: [0, 5.2, 0.01],    target: [0, 0.4, 0] },
+  eye:   { pos: [0.42, 1.26, 0],   target: [3.0, 1.0, 0] },   // just ahead of the rider's face, looking down the road
+};
+const viewKeys = Object.keys(VIEWS);
+let fly = null;   // { fromPos, fromTarget, toPos, toTarget, t }
+function setView(name) {
+  const v = VIEWS[name]; if (!v) return;
+  setChase(false);
+  fly = { fromPos: camera.position.clone(), fromTarget: controls.target.clone(), toPos: new THREE.Vector3(...v.pos), toTarget: new THREE.Vector3(...v.target), t: 0 };
+  controls.minDistance = name === "eye" ? 0.5 : 1;
+  for (const b of document.querySelectorAll("#views button")) b.classList.toggle("on", b.dataset.view === name);
+}
+for (const b of document.querySelectorAll("#views button")) b.onclick = () => setView(b.dataset.view);
+controls.addEventListener("start", () => { fly = null; for (const b of document.querySelectorAll("#views button")) b.classList.remove("on"); });
+
+// ---- chase camera: sits behind the bike, drops back under acceleration, pulls out and widens with speed, buzzes at pace
+let chase = false;
+const chasePos = new THREE.Vector3(), chaseLook = new THREE.Vector3(0.8, 0.75, 0);
+function setChase(on) {
+  if (on === chase) return;
+  chase = on; controls.enabled = !on; $("chase").classList.toggle("on", on);
+  if (on) { fly = null; chasePos.copy(camera.position); for (const b of document.querySelectorAll("#views button")) b.classList.remove("on"); }
+  else controls.target.copy(chaseLook);
+}
+$("chase").onclick = () => chase ? setView("three") : setChase(true);
+
+addEventListener("keydown", (e) => {
+  if (e.target.matches("input") || e.metaKey || e.ctrlKey) return;
+  const i = +e.key - 1; if (i >= 0 && i < viewKeys.length) setView(viewKeys[i]);
+  if (e.key === "c" || e.key === "C") $("chase").click();
+  if (e.key === " ") { e.preventDefault(); $("ride").click(); }
+});
+document.addEventListener("click", (e) => e.target.closest("button")?.blur());   // keep Space/Enter for the shortcuts
+document.getElementById("info").textContent = "Drag to orbit · scroll to zoom · right-drag to pan · 1–6 views · C chase · Space ride";
+if (params.has("chase")) setChase(true); else if (params.get("view")) setView(params.get("view"));
+
 // ride: speed eases toward the slider value (m/s), wheels roll without slipping, floor scrolls backward
-let v = 0;
-const clock = new THREE.Clock();
+let v = 0, lag = 0;
+const clock = new THREE.Clock(), ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const dt = Math.min(clock.getDelta(), 0.05), time = clock.elapsedTime;
   const target = riding ? +$("speed").value : 0;
-  v += (target - v) * Math.min(1, dt * 1.5);
+  const dv = (target - v) * Math.min(1, dt * 1.5); v += dv;
   for (const w of wheels) w.rotation.z -= (v / WHEEL_R) * dt;
   floorTex.offset.x = (floorTex.offset.x + (v * dt) / TILE) % 1;
-  controls.update(); composer.render();
+
+  let fov = BASE_FOV;
+  if (chase) {
+    const accel = dv / Math.max(dt, 1e-3);
+    lag += (THREE.MathUtils.clamp(accel * 0.06, -0.6, 0.9) - lag) * Math.min(1, dt * 2.5);
+    const back = 3.6 + v * 0.025 + lag, buzz = Math.min(v / 40, 1) * 0.012;
+    const want = new THREE.Vector3(-back, 1.35 + v * 0.006 + Math.sin(time * 23) * buzz, Math.sin(time * 0.6) * 0.25 + Math.sin(time * 17) * buzz);
+    chasePos.lerp(want, Math.min(1, dt * 3));
+    camera.position.copy(chasePos); camera.lookAt(chaseLook);
+    fov = BASE_FOV + Math.min(v, 40) * 0.55;
+  } else {
+    if (fly) {
+      fly.t = Math.min(1, fly.t + dt / 0.9); const k = ease(fly.t);
+      camera.position.lerpVectors(fly.fromPos, fly.toPos, k); controls.target.lerpVectors(fly.fromTarget, fly.toTarget, k);
+      if (fly.t >= 1) fly = null;
+    }
+    controls.update();
+  }
+  if (Math.abs(camera.fov - fov) > 0.01) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
+  composer.render();
 });
 </script>
 </body>

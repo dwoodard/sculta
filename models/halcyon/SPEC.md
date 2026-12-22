@@ -157,3 +157,38 @@ Target joint positions (x, z; mirrored at the y given):
    - touch only the seat, bum-stop, knee recesses, pegs and grips
    - intersect nothing else
    - render with the bike once (rename it without the underscore temporarily) to compare against the reference posture
+
+## 15. v5: corrections from the original mechanical model sheet
+Applies on top of sections 1-14 and replaces what it contradicts.
+
+1. **Electric drive.** The original is electric (a superconducting motor), not a combustion engine. Remove the V-twin, headers, muffler and heel guard. In the open lower section, add:
+   - **Motor:** a drum-shaped motor across the bike at x≈-0.02, z≈0.31, radius about 0.13 m, about 0.24 m wide. Ringed with thin dark cooling fins, with alloy end caps showing a bolt circle.
+   - **Battery:** a dark pack (0.40 × 0.22 × 0.12 m) above the motor at z≈0.50, with vertical cell grooves. It shows through the knee-panel window.
+   - **Inverter:** a small finned box ahead of the motor (x≈0.20, z≈0.27).
+   - **Cables:** orange high-voltage cables from the inverter to the motor and from the inverter to the battery.
+   - The trellis frame, skid plate and footpegs stay.
+2. **Flatter tuck.** Torso about 18 degrees above horizontal. The chin sits about 4 cm above the tank, and only the top of the head clears the windscreen. New target joints (x, z):
+
+   | Joint | Position | y |
+   |---|---|---|
+   | Hip point | (-0.30, 0.74) | |
+   | Shoulder | (0.195, 0.90) | |
+   | Head center | (0.36, 1.03) | |
+   | Elbow | (0.43, 0.84) | ±0.27 |
+   | Grip | (0.64, 0.85) | ±0.29 |
+   | Knee | (0.14, 0.65) | ±0.25 |
+   | Ankle | (-0.20, 0.37) | ±0.27 |
+   | Peg | unchanged | |
+
+   - The seat pan top drops to z≈0.65, and the bum-stop top to z≈0.82.
+   - Grips are clip-ons from (0.66, ±0.19, 0.87) angled out and back to (0.63, ±0.31, 0.845), passing through notches in the screen sides.
+   - Tank top is lowered to z≈0.88 at x≤0.50, and the raised ridge starts at x≈0.56 with its top at about z 0.92.
+   - The knee panels' top rises toward the front (up to z≈0.70 at x 0.24) to form knee pads. A 1 cm knee recess sits at x≈0.05 to 0.22.
+3. **Longer windscreen.**
+   - The rear edge moves back to x≈0.30 and the top is capped at about z 1.06.
+   - A center opening over x≈0.25 to 0.53 (a channel about 0.26 m wide) lets the tucked head sit between the screen's side wings, with only its top above them.
+   - The screen sides sweep back beside the rider's head.
+4. **Lower, narrower top line.**
+   - The tail hood peak drops to z≈1.02, level with the rider's back, so the screen, rider's back and tail read as one curve.
+   - The upper fairing narrows to 0.34 m and the tank to 0.26 m.
+   - The screen is 0.40 m wide at the rear.
