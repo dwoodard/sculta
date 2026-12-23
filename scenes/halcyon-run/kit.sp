@@ -37,6 +37,15 @@ truck_head = [box(0.05, 0.4, 0.18, at=(5.52, 11 + s * 0.85, 0.85)) for s in [-1,
 truck_blinkl = box(0.08, 0.22, 0.30, at=(-5.54, 12.10, 1.30)) | mat("blink_glow", color=(1, 0.6, 0.1), emissive=(1, 0.5, 0.05))
 truck_blinkr = box(0.08, 0.22, 0.30, at=(-5.54, 9.90, 1.30)) | mat("blink_glow", color=(1, 0.6, 0.1), emissive=(1, 0.5, 0.05))
 
+# ---- ramp truck (y = 18): 11 x 2.5 m. The deck rises from z = 0.15 at x = -5.5 to z = 2.4 at x = 2.6 (RAMP in sim.js)
+def deck(x) = 0.15 + (x + 5.5) * 2.25 / 8.1
+ramp_base = side([(-5.5, 0.12), (-5.5, 0.15), (2.6, 2.4), (2.6, 0.55), (-3.6, 0.40)], 2.5) | move(0, 18, 0) | mat("dark_steel", color=(0.10, 0.11, 0.14), metallic=0.7, roughness=0.45)
+ramp_cab = side([(2.8, 0.50), (5.5, 0.50), (5.5, 1.30), (5.0, 2.30), (2.8, 2.35)], 2.4) | move(0, 18, 0) | mat("car_paint", color=(0.35, 0.38, 0.45), metallic=0.5, roughness=0.3)
+ramp_wheels = [cyl(0.42, 0.40, axis=y, at=(x, 18 + s * 1.0, 0.42)) for (x, s) in [(-1.6, -1), (-1.6, 1), (-0.6, -1), (-0.6, 1), (4.2, -1), (4.2, 1)]] | mat("car_rubber", color=(0.03, 0.03, 0.035), roughness=0.9)
+ramp_glow = [side([(x, deck(x) + 0.01), (x + 0.42, deck(x + 0.42) + 0.01), (x + 0.42, deck(x + 0.42) + 0.05), (x, deck(x) + 0.05)], 2.0) | move(0, 18, 0) for x in [-5.0, -3.8, -2.6, -1.4, -0.2, 1.0, 2.1]]
+  | mat("ramp_glow", color=(0.3, 1, 0.75), emissive=(0.15, 1, 0.6))
+ramp_tail = [box(0.06, 0.30, 0.30, at=(-3.4, 18 + s * 1.30, 0.55)) for s in [-1, 1]] | mat("tail_glow", color=(1, 0.08, 0.05), emissive=(1, 0.06, 0.03))
+
 # ---- energy cell (y = -5)
 cell_base = cyl(0.20, 0.80, segs=24, at=(0, -5, 1.0)) | mat("cell_glow", color=(0.3, 1, 0.75), emissive=(0.15, 1, 0.6))
 cell_caps = [cyl(0.27, 0.12, segs=6, at=(0, -5, z)) for z in [0.56, 1.44]] | mat("steel", color=(0.6, 0.65, 0.7), metallic=0.9, roughness=0.3)
@@ -48,17 +57,17 @@ lamp_pole = tube([(0, -10, 0.4), (0, -10, 6.6), (0, -10.5, 7.5), (0, -12.6, 7.9)
 lamp_light = box(0.34, 1.5, 0.07, at=(0, -12.4, 7.76)) | mat("lamp_glow", color=(1, 0.85, 0.6), emissive=(1, 0.78, 0.5))
 
 # ---- checkpoint gantry (x = -20): spans the 18 m deck
-gantry_base = box(0.7, 0.1, 0.1, at=(-20, 0, 8.7)) | mat("dark_steel", color=(0.10, 0.11, 0.14), metallic=0.7, roughness=0.45)
-gantry_legs = [box(0.55, 0.55, 9.0, at=(-20, s * 9.7, 4.5)) for s in [-1, 1]] + [box(0.22, 19.4, 0.22, at=(-20 + a, 0, z)) for (a, z) in [(-0.35, 6.4), (-0.35, 8.7), (0.35, 6.4), (0.35, 8.7)]]
+gantry_base = box(0.7, 0.1, 0.1, at=(-20, 0, 12.2)) | mat("dark_steel", color=(0.10, 0.11, 0.14), metallic=0.7, roughness=0.45)
+gantry_legs = [box(0.55, 0.55, 12.5, at=(-20, s * 9.7, 6.25)) for s in [-1, 1]] + [box(0.22, 19.4, 0.22, at=(-20 + a, 0, z)) for (a, z) in [(-0.35, 9.9), (-0.35, 12.2), (0.35, 9.9), (0.35, 12.2)]]
   | mat("dark_steel", color=(0.10, 0.11, 0.14), metallic=0.7, roughness=0.45)
-gantry_neon = [box(0.10, 18.6, 0.10, at=(-20.52, 0, z)) for z in [6.25, 8.95]] + [box(0.10, 0.10, 8.4, at=(-20.33, s * 9.7, 4.4)) for s in [-1, 1]]
+gantry_neon = [box(0.10, 18.6, 0.10, at=(-20.52, 0, z)) for z in [9.75, 12.45]] + [box(0.10, 0.10, 11.9, at=(-20.33, s * 9.7, 6.15)) for s in [-1, 1]]
   | mat("neon", color=(1, 1, 1), emissive=(1, 1, 1))
 
 # ---- tunnel rib (x = -32): faceted arch with a light strip on its inner edge
 def arch(w, h) = [(-w, -1.0), (w, -1.0), (w, h * 0.62), (w * 0.62, h), (-w * 0.62, h), (-w, h * 0.62)]
-rib_base = extrude2d(arch(10.6, 8.2), -0.5, 0.5, holes=[[(-9.7, -0.5), (9.7, -0.5), (9.7, 4.7), (5.9, 7.4), (-5.9, 7.4), (-9.7, 4.7)]]) | rot(90, 0, 0) | rot(0, 0, 90) | move(-32, 0, 0)
+rib_base = extrude2d(arch(10.6, 11.8), -0.5, 0.5, holes=[[(-9.7, -0.5), (9.7, -0.5), (9.7, 7.0), (5.9, 11.0), (-5.9, 11.0), (-9.7, 7.0)]]) | rot(90, 0, 0) | rot(0, 0, 90) | move(-32, 0, 0)
   | mat("dark_steel", color=(0.10, 0.11, 0.14), metallic=0.7, roughness=0.45)
-rib_neon = [tube([(-32.56, -9.75, 0.9), (-32.56, -9.75, 4.75), (-32.56, -5.95, 7.45), (-32.56, 5.95, 7.45), (-32.56, 9.75, 4.75), (-32.56, 9.75, 0.9)], r=0.07)]
+rib_neon = [tube([(-32.56, -9.75, 0.9), (-32.56, -9.75, 7.05), (-32.56, -5.95, 11.05), (-32.56, 5.95, 11.05), (-32.56, 9.75, 7.05), (-32.56, 9.75, 0.9)], r=0.07)]
   | mat("neon", color=(1, 1, 1), emissive=(1, 1, 1))
 
 # ---- expressway pier (x = -44): top at z = 0, foot at z = -16

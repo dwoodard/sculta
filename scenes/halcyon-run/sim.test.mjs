@@ -1,7 +1,7 @@
 // node --test scenes/halcyon-run/sim.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Game, Track, pilot, laneD, KINDS, HALF_ROAD, V_MAX } from "./sim.js";
+import { Game, Track, pilot, laneD, KINDS, HALF_ROAD, V_BOOST } from "./sim.js";
 
 const DT = 1 / 60;
 const run = (g, input, seconds, each) => { for (let t = 0; t < seconds; t += DT) { g.step(typeof input === "function" ? input(g) : input, DT); each?.(g); } return g; };
@@ -58,7 +58,7 @@ test("cells charge boost", () => {
   const g = empty(); g.boost = 0; g.cells = [{ id: 1, s: 30, d: g.d }]; run(g, { gas: true }, 2); assert.equal(g.cellsTaken, 1); assert.equal(g.boost, 20);
 });
 test("a ten minute ride stays sane", () => {
-  for (const seed of [1, 2, 3]) { const g = run(new Game(seed), pilot, 600); assert.ok(g.s > 20000 && Number.isFinite(g.score)); assert.ok(g.topSpeed <= V_MAX + 0.01); assert.ok(g.cars.length < 60); }
+  for (const seed of [1, 2, 3]) { const g = run(new Game(seed), pilot, 600); assert.ok(g.s > 20000 && Number.isFinite(g.score)); assert.ok(g.topSpeed <= V_BOOST + 0.01); assert.ok(g.cars.length < 60); }
 });
 test("traffic leaves open lanes: gaps vary instead of settling on the minimum", () => {
   let looks = 0, open = 0, cars = 0;
@@ -66,4 +66,49 @@ test("traffic leaves open lanes: gaps vary instead of settling on the minimum", 
     if (++i < 600 || i % 30) return; const near = g.cars.filter((c) => c.s > g.s && c.s < g.s + 150); looks++; cars += near.length; open += 4 - new Set(near.map((c) => c.lane)).size;
   }); }
   assert.ok(open / looks > 0.5, `open lanes ${open / looks}`); assert.ok(cars / looks > 2 && cars / looks < 7, `cars ${cars / looks}`);
+});
+
+// ---- stunts
+const TAU = Math.PI * 2;
+const hop = (g, input, seconds = 3) => { run(g, { jump: true, gas: true }, 0.6); run(g, { gas: false }, 0.05); let ev = []; run(g, input, seconds, () => { ev.push(...g.drain()); }); return ev; };
+test("a ramp truck launches the bike instead of crashing it", () => {
+  const g = empty(); g.v = 60; g.cars = [car({ kind: "ramp", s: 60 })]; let top = 0; run(g, { gas: true }, 4, () => { top = Math.max(top, g.z); });
+  assert.equal(g.crashes, 0); assert.ok(top > 5 && top < 9.5, `top ${top}`); assert.equal(g.landings, 1); assert.equal(g.z, 0);
+});
+test("driving into the side of a ramp truck still crashes", () => {
+  const g = empty(); g.v = 28; g.cars = [car({ kind: "ramp", s: g.s, d: g.d + 2.2 })]; run(g, { gas: true, steer: 1 }, 1.5); assert.equal(g.crashes, 1);
+});
+test("holding the throttle through take-off does not flip the bike", () => {
+  const g = empty(); g.v = 60; g.cars = [car({ kind: "ramp", s: 60 })]; run(g, { gas: true }, 5, () => assert.equal(g.flip, 0)); assert.equal(g.crashes, 0);
+});
+test("a finished spin lands clean and pays boost, combo and score", () => {
+  const g = empty(); g.v = 50; g.boost = 0; const ev = hop(g, (x) => ({ steer: x.air && x.spin < TAU * 0.7 ? 1 : 0 })), land = ev.find((e) => e.type === "land");
+  assert.equal(land?.run, "360"); assert.equal(land.sketchy, false); assert.ok(g.boost > 15); assert.equal(g.combo, 2); assert.equal(g.crashes, 0);
+});
+test("landing half way round bails", () => {
+  const g = empty(); g.v = 50; const ev = hop(g, (x) => ({ brake: x.air && x.vz < -3.1 }), 2);
+  assert.ok(ev.some((e) => e.type === "crash" && e.bail)); assert.equal(g.landings, 0);
+});
+test("tricks in one jump multiply, repeats go stale", () => {
+  const g = empty(); g.v = 50; const spin = (x) => ({ steer: x.air && x.spin < TAU * 0.7 ? 1 : 0 });
+  const a = hop(g, spin).find((e) => e.type === "land"), comboA = 2; const b = hop(g, spin).find((e) => e.type === "land");
+  assert.equal(b.stale, true); assert.ok(b.points / g.combo < a.points / comboA);
+  const c = empty(); c.v = 50; const both = hop(c, (x) => ({ ...spin(x), superman: x.air && x.vz > -4 })).find((e) => e.type === "land");
+  assert.equal(both.run, "360 + Superman"); assert.ok(both.points > a.points * 2);
+});
+test("a wheelie holds the combo timer", () => {
+  const g = empty(); g.v = 50; g.combo = 3; g.comboT = 1; run(g, { gas: true, nohands: true }, 4); assert.equal(g.combo, 3); run(g, { gas: true }, 3); assert.equal(g.combo, 1);
+});
+test("coming down on a roof bounces instead of crashing", () => {
+  const g = empty(); g.v = 28; g.launch(3, false); g.z = 3; g.cars = [car({ s: g.s, v: 28 })]; run(g, {}, 1.5); assert.equal(g.crashes, 0); assert.ok(g.drain().some((e) => e.type === "bounce"));
+});
+test("ramps keep coming, and the autopilot can ride them", () => {
+  let landed = 0; for (const seed of [1, 2, 3]) landed += run(new Game(seed), pilot, 120).landings; assert.ok(landed > 12, `landings ${landed}`);
+});
+test("ramps work in the middle of a bend, hands off the steering", () => {
+  for (const sign of [1, -1]) {
+    const g = empty(); let s = 1000; while (g.track.curve(s) * sign < 0.0028) s++;
+    g.s = s - 60; g.v = 65; g.d = laneD(1); g.cars = [car({ kind: "ramp", s: g.s + 40 })]; let top = 0; run(g, { gas: true }, 3, () => { top = Math.max(top, g.z); });
+    assert.equal(g.crashes, 0); assert.ok(top > 5, `top ${top}`);
+  }
 });

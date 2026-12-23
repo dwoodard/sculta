@@ -22,13 +22,14 @@ export async function loadWorld(scene) {
   // re-centre each asset: traffic on its whole footprint, everything else on its `<asset>_base` part
   for (const [name, parts] of Object.entries(assets)) {
     const box = new THREE.Box3();
-    for (const p of /sedan|van|truck/.test(name) ? parts : parts.filter((p) => p.name.endsWith("_base"))) box.expandByObject(p);
+    for (const p of /sedan|van|truck|ramp/.test(name) ? parts : parts.filter((p) => p.name.endsWith("_base"))) box.expandByObject(p);
     const c = box.getCenter(new THREE.Vector3());
     assets[name] = parts.map((p) => {
       const m = p.material, g = p.geometry.clone().applyMatrix4(p.matrixWorld).translate(-c.x, 0, -c.z);
       if (m.name === "neon" && !neonMats.includes(m)) neonMats.push(m);
       if (m.name.startsWith("win_")) m.emissiveIntensity = 0.75;
-      if (/tail|head|blink|lamp|cell/.test(m.name)) m.emissiveIntensity = 2.2;
+      if (/tail|head|blink|lamp|cell|ramp/.test(m.name)) m.emissiveIntensity = 2.2;
+      if (m.name === "ramp_glow") m.emissiveIntensity = 0.7;
       if (m.name === "tail_glow") { m.emissive.setRGB(1, 0.004, 0.004); m.color.setRGB(0.3, 0, 0); }
       return { part: p.name.split("_")[1], geometry: g, material: m };
     });
@@ -120,7 +121,7 @@ export async function loadWorld(scene) {
         c.fillStyle = "#070a12"; c.fillRect(0, 0, 1024, 150); c.fillStyle = "#fff"; c.font = "italic 800 92px system-ui, sans-serif"; c.textBaseline = "middle";
         c.fillText(`SECTOR ${n + 1}`, 40, 80); c.textAlign = "right"; c.fillStyle = "#6dffc4"; c.fillText("BOOST +25", 984, 80);
       }) }));
-      sign.name = "sign"; sign.rotation.y = -Math.PI / 2; sign.position.set(-0.55, 7.6, 0); g.add(sign);
+      sign.name = "sign"; sign.rotation.y = -Math.PI / 2; sign.position.set(-0.55, 11.1, 0); g.add(sign);
       g.position.set(p.x, p.y, p.z); g.rotation.y = p.h; scene.add(g); gates.set(n, g);
     }
   }
@@ -128,7 +129,7 @@ export async function loadWorld(scene) {
   // ---- traffic and cells: pooled groups keyed by game id
   const halo = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, map: canvasTexture(128, 64, (g) => {   // tail light bloom that still reads at 300 m
     g.scale(1, 0.5); const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, "#ff2a18"); r.addColorStop(0.35, "#7a0c06"); r.addColorStop(1, "#000"); g.fillStyle = r; g.fillRect(0, 0, 128, 128);
-  }) }), haloGeo = new THREE.PlaneGeometry(1, 1).rotateY(-Math.PI / 2), HALO = { sedan: [-2.4, 0.72, 3.4, 1.5], van: [-2.75, 1.3, 3.4, 2], truck: [-5.65, 0.95, 4, 1.8] };
+  }) }), haloGeo = new THREE.PlaneGeometry(1, 1).rotateY(-Math.PI / 2), HALO = { sedan: [-2.4, 0.72, 3.4, 1.5], van: [-2.75, 1.3, 3.4, 2], truck: [-5.65, 0.95, 4, 1.8], ramp: [-3.5, 0.6, 4.4, 1.2] };
   const live = new Map(), free = {};
   function build(kind) {
     const g = new THREE.Group(); g.rotation.order = "YZX"; g.userData = { kind, parts: {} };
@@ -150,7 +151,7 @@ export async function loadWorld(scene) {
     for (const c of game.cars) {
       const g = show(c.id, c.kind, c.s, c.d), u = g.userData;
       u.paint.color.copy(PAINTS[Math.floor(c.tint * PAINTS.length)]);
-      u.parts.blinkl.visible = blinkOn && c.blink < 0; u.parts.blinkr.visible = blinkOn && c.blink > 0;
+      if (u.parts.blinkl) u.parts.blinkl.visible = blinkOn && c.blink < 0; if (u.parts.blinkr) u.parts.blinkr.visible = blinkOn && c.blink > 0;
       if (c.to !== c.lane) g.rotation.y -= Math.sign(c.to - c.lane) * 0.06;
     }
     for (const c of game.cells) { const g = show(c.id, "cell", c.s, c.d); g.rotation.y += time * 2.4; g.position.y += Math.sin(time * 3 + c.id) * 0.1; }

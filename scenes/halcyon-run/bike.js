@@ -25,7 +25,8 @@ function splitWheels(mesh, front, rear) {
 export async function loadBike(ctx) {
   const loader = new GLTFLoader();
   const [bikeGltf, riderGltf] = await Promise.all([loader.loadAsync(DIR + "halcyon.glb"), loader.loadAsync(DIR + "rider.glb")]);
-  const vehicle = new THREE.Group(), leaner = new THREE.Group(); vehicle.rotation.order = "YZX"; vehicle.add(leaner);
+  const vehicle = new THREE.Group(), leaner = new THREE.Group(); vehicle.rotation.order = "YZX";
+  const tumble = new THREE.Group(), inner = new THREE.Group(); tumble.rotation.order = "YZX"; inner.position.y = -0.6; vehicle.add(tumble); tumble.add(inner); inner.add(leaner);   // spins and flips turn about the centre of mass
 
   const bike = bikeGltf.scene, steerPivot = new THREE.Group(), front = new THREE.Group(), rear = new THREE.Group(), spinning = [];
   steerPivot.position.x = AXLE_X; front.position.y = WHEEL_R; rear.position.set(-AXLE_X, WHEEL_R, 0); steerPivot.add(front); bike.add(steerPivot, rear);
@@ -53,13 +54,22 @@ export async function loadBike(ctx) {
   leaner.add(rider);
   const rig = buildRig(rider, { ...ctx, controls: {} });
 
-  let tuck = 0, look = 0;
+  // stunt poses: hand and foot targets of the rig, blended from their rest place
+  const limb = Object.fromEntries(["handL", "handR", "footL", "footR"].map((n) => [n, rig.group.getObjectByName(n)])), POSE = {
+    "No-hander": { handL: [0.0, 1.2, -0.8], handR: [0.0, 1.2, 0.8] }, Superman: { footL: [-1.2, 1.0, -0.17], footR: [-1.2, 1.0, 0.17] },
+  }, blend = { "No-hander": 0, Superman: 0 }, to = new THREE.Vector3();
+  let tuck = 0, look = 0, pitch = 0, squat = 0;
   return {
     vehicle, leaner, eye, tailPos: tail.position,
-    // pose: { v, lean, steer, accel, brake, boost, crash 0..1, lookIn }
+    // p: { v, lean, steer, accel, brake, boost, crash 0..1, crashSide, lookIn, air, vz, spin, flip, grab, charge, wheelie, onRamp }
     update(time, dt, p) {
       const roll = p.lean * (1 - p.crash) + p.crash * 1.35 * p.crashSide;
-      leaner.rotation.x = roll; leaner.position.y = p.crash * 0.28;
+      leaner.rotation.x = roll; squat += (p.charge * 0.07 - squat) * Math.min(1, dt * 14); leaner.position.y = p.crash * 0.28 - squat;
+      pitch += ((p.onRamp ? 0.27 : p.air ? THREE.MathUtils.clamp(p.vz * 0.025, -0.16, 0.24) : 0) - pitch) * Math.min(1, dt * (p.air ? 5 : 16));
+      const w = p.wheelie * 0.5; tumble.rotation.set(0, -p.spin, p.flip + pitch + w);
+      tumble.position.set(-0.9 + 0.9 * Math.cos(w) - 0.6 * Math.sin(w), 0.9 * Math.sin(w) + 0.6 * Math.cos(w), 0);   // a wheelie pivots on the rear tyre
+      for (const [name, pose] of Object.entries(POSE)) blend[name] += ((p.grab === name ? 1 : 0) - blend[name]) * Math.min(1, dt * 12);
+      for (const [name, pose] of Object.entries(POSE)) for (const n in pose) limb[n].position.copy(limb[n].userData.home).lerp(to.fromArray(pose[n]), blend[name]);
       front.rotation.z -= (p.v / WHEEL_R) * dt; rear.rotation.z -= (p.v / WHEEL_R) * dt;
       steerPivot.rotation.y = -THREE.MathUtils.clamp(p.steer * 0.05 + p.lean * 0.05, -0.15, 0.15);
       tuck += ((p.boost ? 14 : p.brake ? -12 : THREE.MathUtils.clamp(p.accel * 0.6, -6, 6)) - tuck) * Math.min(1, dt * 4);

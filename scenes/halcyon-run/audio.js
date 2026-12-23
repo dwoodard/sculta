@@ -29,6 +29,8 @@ export function createAudio() {
   const FX = {
     near: (e) => hiss(1800, 300, 0.4, 0.9, e.side), cell: () => { tone("sine", 660, 670, 0.12, 0.25); tone("sine", 990, 1000, 0.22, 0.25, 0.08); },
     crash: () => { hiss(900, 80, 1.1, 1.6); tone("square", 130, 35, 0.6, 0.35); }, scrape: (e) => hiss(3200, 2200, 0.35, 0.6, e.side),
+    launch: (e) => { hiss(300, 2200, e.ramp ? 0.7 : 0.35, 0.7); tone("triangle", 160, e.ramp ? 620 : 380, 0.4, 0.2); }, touch: () => hiss(500, 120, 0.2, 0.7),
+    land: (e) => { hiss(500, 90, 0.3, 1); (e.sketchy ? [330, 311] : [523, 784, 1175]).forEach((f, i) => tone("triangle", f, f * 1.01, 0.3, 0.24, i * 0.07)); }, bounce: () => tone("sine", 150, 520, 0.3, 0.4),
     boost: () => { tone("sawtooth", 180, 900, 0.5, 0.14); hiss(400, 3000, 0.6, 0.4); }, sector: () => [523, 659, 784, 1047].forEach((f, i) => tone("triangle", f, f * 1.005, 0.35, 0.22, i * 0.09)),
   };
   return { start, update, play: (e) => { if (ctx) FX[e.type]?.(e); }, toggle() { muted = !muted; if (ctx) master.gain.setTargetAtTime(muted ? 0 : LEVEL, ctx.currentTime, 0.03); return muted; } };
