@@ -46,9 +46,9 @@ export class Game {
     this.track = new Track(seed); this.rand = rng(seed ^ 0x9e3779b9);
     Object.assign(this, {
       time: 0, s: 0, d: laneD(1), v: 24, vd: 0, lean: 0, accel: 0, steer: 0,
-      battery: 100, boost: 30, boosting: false, score: 0, combo: 1, comboT: 0, sector: 1,
+      boost: 30, boosting: false, score: 0, combo: 1, comboT: 0, sector: 1,
       nearMisses: 0, cellsTaken: 0, crashes: 0, topSpeed: 0, bestCombo: 1,
-      crashT: 0, safeT: 2, scrapeT: 0, over: false, cars: [], cells: [], events: [], nextCell: 220, nextId: 1,
+      crashT: 0, safeT: 2, scrapeT: 0, cars: [], cells: [], events: [], nextCell: 220, nextId: 1,
     });
     this.spawn();
   }
@@ -79,9 +79,8 @@ export class Game {
 
   // input: { steer -1..1 (+ right), gas, brake, boost }
   step(input, dt) {
-    if (this.over) return;
     this.time += dt;
-    const power = this.battery > 0 && this.crashT <= 0;
+    const power = this.crashT <= 0;
     this.safeT = Math.max(0, this.safeT - dt); this.scrapeT = Math.max(0, this.scrapeT - dt);
 
     // speed
@@ -110,26 +109,23 @@ export class Game {
     if (Math.abs(this.d) > HALF_ROAD) {
       const side = Math.sign(this.d); this.d = side * HALF_ROAD; this.vd = -side * 1.5;
       this.v *= Math.exp(-1.6 * dt);
-      if (this.scrapeT <= 0 && this.v > 8) { this.v *= 0.9; this.scrapeT = 0.35; this.battery -= 2; this.dropCombo(); this.emit("scrape", { side }); }
+      if (this.scrapeT <= 0 && this.v > 8) { this.v *= 0.9; this.scrapeT = 0.35; this.dropCombo(); this.emit("scrape", { side }); }
     }
     const ds = this.v * dt / (1 - this.d * k); this.s += ds;
 
-    // battery, combo, score
-    if (this.crashT <= 0) this.battery -= (1.5 + 2.3 * (Math.min(this.v, V_MAX) / V_MAX) ** 2) * (1 + 0.07 * (this.sector - 1)) * dt;
-    this.battery = clamp(this.battery, 0, 100);
+    // combo, score
     if (this.comboT > 0 && (this.comboT -= dt) <= 0) this.dropCombo();
     this.score += ds * this.combo * (this.boosting ? 2 : 1);
 
     this.traffic(dt);
     for (const c of this.cells) if (!c.taken && Math.abs(c.s - this.s) < 2 && Math.abs(c.d - this.d) < 1.3 && this.crashT <= 0) {
-      c.taken = true; this.cellsTaken++; this.battery = Math.min(100, this.battery + 16); this.score += 50 * this.combo; this.emit("cell", { s: c.s, d: c.d });
+      c.taken = true; this.cellsTaken++; this.boost = Math.min(100, this.boost + 20); this.score += 50 * this.combo; this.emit("cell", { s: c.s, d: c.d });
     }
     if (this.s >= this.sector * SECTOR) {
-      this.sector++; this.battery = Math.min(100, this.battery + 25); this.score += 500 * this.combo; this.emit("sector", { sector: this.sector });
+      this.sector++; this.boost = Math.min(100, this.boost + 25); this.score += 500 * this.combo; this.emit("sector", { sector: this.sector });
     }
     this.cars = this.cars.filter((c) => c.s > this.s - BEHIND); this.cells = this.cells.filter((c) => !c.taken && c.s > this.s - 20);
     this.spawn();
-    if (this.battery <= 0 && this.v < 3 && this.crashT <= 0) { this.over = true; this.emit("over"); }
   }
 
   traffic(dt) {
@@ -163,7 +159,7 @@ export class Game {
       const ahead = c.s > this.s;
       if (c.ahead && !ahead && this.crashT <= 0 && across < 1.0 && this.v - c.v > 8) {
         this.nearMisses++; this.addCombo(); this.score += 100 * this.combo;
-        this.battery = Math.min(100, this.battery + 2); this.boost = Math.min(100, this.boost + 14);
+        this.boost = Math.min(100, this.boost + 14);
         this.emit("near", { side: Math.sign(c.d - this.d), gap: across, points: 100 * this.combo });
       }
       c.ahead = ahead;
@@ -171,11 +167,10 @@ export class Game {
   }
 
   crash(car) {
-    this.crashes++; this.crashT = 1.5; this.battery = Math.max(0, this.battery - 25); this.boosting = false;
+    this.crashes++; this.crashT = 1.5; this.boosting = false;
     this.v = Math.min(this.v, Math.max(8, car.v * 0.9)); this.vd = 0; this.dropCombo(); this.emit("crash", { s: this.s, d: this.d });
   }
   respawn() {
-    if (this.battery <= 0) return;
     this.cars = this.cars.filter((c) => Math.abs(c.s - this.s) > 45);
     this.v = 24; this.safeT = 2.5; this.crashT = 0; this.lean = 0; this.d = clamp(this.d, -6, 6); this.emit("respawn");
   }

@@ -118,7 +118,7 @@ export async function loadWorld(scene) {
       const g = new THREE.Group(), p = track.at(n * SECTOR); for (const a of assets.gantry) g.add(new THREE.Mesh(a.geometry, a.material));
       const sign = new THREE.Mesh(new THREE.PlaneGeometry(13, 1.9), new THREE.MeshBasicMaterial({ map: canvasTexture(1024, 150, (c) => {
         c.fillStyle = "#070a12"; c.fillRect(0, 0, 1024, 150); c.fillStyle = "#fff"; c.font = "italic 800 92px system-ui, sans-serif"; c.textBaseline = "middle";
-        c.fillText(`SECTOR ${n + 1}`, 40, 80); c.textAlign = "right"; c.fillStyle = "#6dffc4"; c.fillText("+25%", 984, 80);
+        c.fillText(`SECTOR ${n + 1}`, 40, 80); c.textAlign = "right"; c.fillStyle = "#6dffc4"; c.fillText("BOOST +25", 984, 80);
       }) }));
       sign.name = "sign"; sign.rotation.y = -Math.PI / 2; sign.position.set(-0.55, 7.6, 0); g.add(sign);
       g.position.set(p.x, p.y, p.z); g.rotation.y = p.h; scene.add(g); gates.set(n, g);

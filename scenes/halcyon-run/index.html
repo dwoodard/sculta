@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Halcyon: Night Run</title>
 <style>
-  :root { --neon: #21d4ff; --red: #ff4a2e; --charge: #58ffb4; }
+  :root { --neon: #21d4ff; --red: #ff4a2e; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #070a12; color: #eef2fa; font-family: system-ui, sans-serif; }
   canvas { display: block; }
   body.play::before { content: ""; position: fixed; inset: 0; pointer-events: none; background: linear-gradient(#05070dcc, transparent 22%, transparent 76%, #05070daa); }
@@ -17,9 +17,7 @@
   #combo { font-size: 34px; font-weight: 800; font-style: italic; color: var(--neon); height: 40px; margin-top: 10px; }
   #comboBar { height: 3px; width: 120px; background: var(--neon); transform-origin: left; }
   #bars { left: 28px; bottom: 28px; width: min(340px, 45vw); }
-  .bar { height: 12px; background: #ffffff1f; border-radius: 3px; overflow: hidden; margin: 5px 0 12px; } .bar i { display: block; height: 100%; width: 100%; transform-origin: left; background: var(--charge); }
-  #boostBar { height: 6px; margin-bottom: 0; } #boostBar i { background: var(--neon); }
-  .low #battery i { background: var(--red); animation: pulse .5s infinite alternate; } @keyframes pulse { to { opacity: .35; } }
+  .bar { height: 12px; background: #ffffff1f; border-radius: 3px; overflow: hidden; margin-top: 5px; } .bar i { display: block; height: 100%; width: 100%; transform-origin: left; background: var(--neon); }
   .lab { font-size: 13px; color: #b4bfd4; display: flex; justify-content: space-between; }
   #toast { left: 0; right: 0; top: 24%; text-align: center; font-size: 34px; font-weight: 800; font-style: italic; opacity: 0; } body.play #toast.on { opacity: 1; transition: none; }
   #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(transparent 35%, #ff2a10cc); }
@@ -38,14 +36,14 @@
 <div id="flash"></div>
 <div class="hud" id="tl"><div class="big" id="score">0</div><div class="small" id="best"></div><div id="combo"></div><div id="comboBar"></div></div>
 <div class="hud" id="tr"><div class="big" id="sector">Sector 1</div><div class="small" id="gate"></div></div>
-<div class="hud" id="bars"><div class="lab"><span>Battery</span><span id="pct"></span></div><div class="bar" id="battery"><i></i></div><div class="lab"><span>Boost</span></div><div class="bar" id="boostBar"><i></i></div></div>
+<div class="hud" id="bars"><div class="lab"><span>Boost</span></div><div class="bar" id="boostBar"><i></i></div></div>
 <div class="hud" id="br"><div class="big" id="speed">0</div><div class="small">km/h</div></div>
 <div class="hud" id="toast" role="status"></div>
 <main id="menu">
   <h1 id="title">Halcyon<span>Night Run</span></h1>
-  <p id="sub">Your battery is your life. Thread the traffic, grab the green cells, and reach the next gate before you run flat.</p>
+  <p id="sub">Open road, all night. Thread the traffic, and grab green cells to charge your boost.</p>
   <button id="go" disabled>Loading</button>
-  <dl id="keys"><dt>W / ↑</dt><dd>Throttle</dd><dt>S / ↓</dt><dd>Brake</dd><dt>A D / ← →</dt><dd>Lean</dd><dt>Shift or Space</dt><dd>Boost, charged by near misses</dd><dt>C · M · P</dt><dd>Camera · mute · pause</dd></dl>
+  <dl id="keys"><dt>W / ↑</dt><dd>Throttle</dd><dt>S / ↓</dt><dd>Brake</dd><dt>A D / ← →</dt><dd>Lean</dd><dt>Shift or Space</dt><dd>Boost, charged by cells and near misses</dd><dt>C · M · P</dt><dd>Camera · mute · pause</dd></dl>
 </main>
 <script type="module">
 import * as THREE from "three";
@@ -70,7 +68,7 @@ const composer = new EffectComposer(renderer); composer.addPass(new RenderPass(s
 composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.45, 0.85)); composer.addPass(new OutputPass());
 addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 
-// ---- state: "title" and "over" run the autopilot demo or the wreck behind the menu, "play" is the player's run
+// ---- state: "title" runs the autopilot demo behind the menu, "play" is the player's endless ride
 const audio = createAudio(), held = new Set();
 let bike, world, game, state = "title", paused = false, best = 0, cam = 0, crashSide = 1;
 try { best = +localStorage.getItem("halcyon-run-best") || 0; } catch {}
@@ -78,11 +76,13 @@ const newSeed = () => +params.get("seed") || (Math.random() * 1e9) | 0;
 function begin(next) { game = new Game(newSeed()); state = next; paused = false; acc = 0; world.reset(game); snapCam = true; document.body.classList.toggle("play", next === "play"); }
 function play() { if ($("go").disabled) return; audio.start(); if (paused) return pause(false); begin("play"); toast("Go"); }
 function menu(title, accent, sub, button) { $("title").replaceChildren(title, Object.assign(document.createElement("span"), { textContent: accent })); $("sub").textContent = sub; $("go").textContent = button; document.body.classList.remove("play"); $("go").focus(); }
-function pause(on) { if (state !== "play") return; paused = on; held.clear(); if (on) menu("Paused", "", "", "Resume"); else document.body.classList.add("play"); }
-function finish() {
-  state = "over"; const score = Math.round(game.score), record = score > best; if (record) { best = score; try { localStorage.setItem("halcyon-run-best", best); } catch {} }
-  menu(score.toLocaleString(), record ? "New best" : "Out of charge", `${(game.s / 1000).toFixed(1)} km, reaching sector ${game.sector}\n${game.nearMisses} near misses, best combo ×${game.bestCombo}\nTop speed ${Math.round(game.topSpeed * 3.6)} km/h`, "Ride again");
-}
+function pause(on) { if (state !== "play") return; paused = on; held.clear(); if (on) { saveBest(); menu("Paused", "", stats(), "Resume"); } else document.body.classList.add("play"); }
+// the ride never ends, so the best score is saved on pause, crash and leaving the page
+function saveBest() { if (state !== "play" || params.has("bot") || game.score <= best) return; best = Math.round(game.score); try { localStorage.setItem("halcyon-run-best", best); } catch {} }
+const stats = () => `${(game.s / 1000).toFixed(1)} km, sector ${game.sector}
+${game.nearMisses} near misses, best combo ×${game.bestCombo}
+Top speed ${Math.round(game.topSpeed * 3.6)} km/h`;
+addEventListener("pagehide", saveBest);
 $("go").onclick = () => { $("go").blur(); play(); };
 
 const KEY = { KeyW: "gas", ArrowUp: "gas", KeyS: "brake", ArrowDown: "brake", KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right", ShiftLeft: "boost", ShiftRight: "boost", Space: "boost" };
@@ -107,8 +107,7 @@ function hud(dt) {
   $("score").textContent = Math.round(game.score).toLocaleString(); $("best").textContent = best ? `Best ${best.toLocaleString()}` : "";
   $("combo").textContent = game.combo > 1 ? `×${game.combo}` : ""; $("comboBar").style.transform = `scaleX(${clamp(game.comboT / 5, 0, 1)})`;
   $("sector").textContent = `Sector ${game.sector}`; $("gate").textContent = `Next gate ${Math.max(0, Math.ceil(game.sector * SECTOR - game.s))} m`;
-  $("speed").textContent = Math.round(game.v * 3.6); $("pct").textContent = `${Math.ceil(game.battery)}%`; document.body.classList.toggle("low", game.battery < 25);
-  $("battery").firstChild.style.transform = `scaleX(${game.battery / 100})`; $("boostBar").firstChild.style.transform = `scaleX(${game.boost / 100})`;
+  $("speed").textContent = Math.round(game.v * 3.6); $("boostBar").firstChild.style.transform = `scaleX(${game.boost / 100})`;
   document.documentElement.style.setProperty("--neon", `#${world.neon.getHexString()}`);
 }
 
@@ -119,12 +118,11 @@ function events() {
   for (const e of game.drain()) {
     if (state !== "title") audio.play(e);
     const p = bike.vehicle.position;
-    if (e.type === "crash") { crashSide = game.lean < 0 ? -1 : 1; world.burst(tmp.copy(p).setY(p.y + 0.5), 130, 0xffa040, fwd.clone().multiplyScalar(game.v * 0.7), 14); if (state === "play") { flash = 1; shake = 1; toast("Crash −25%"); } }
+    if (e.type === "crash") { saveBest(); crashSide = game.lean < 0 ? -1 : 1; world.burst(tmp.copy(p).setY(p.y + 0.5), 130, 0xffa040, fwd.clone().multiplyScalar(game.v * 0.7), 14); if (state === "play") { flash = 1; shake = 1; toast("Crash"); } }
     if (e.type === "scrape") { tmp.set(0, 0.5, e.side * 0.5); world.burst(bike.vehicle.localToWorld(tmp), 30, 0xffc060, fwd.clone().multiplyScalar(game.v * 0.8), 5); shake = Math.max(shake, 0.4); }
-    if (e.type === "cell") { world.burst(tmp.copy(p).setY(p.y + 1), 26, 0x40ffb0, fwd.clone().multiplyScalar(game.v), 6); toast("+16%"); }
+    if (e.type === "cell") { world.burst(tmp.copy(p).setY(p.y + 1), 26, 0x40ffb0, fwd.clone().multiplyScalar(game.v), 6); toast("Boost +20"); }
     if (e.type === "near") toast(`${e.gap < 0.4 ? "Razor close" : "Near miss"} +${e.points}`);
     if (e.type === "sector") toast(`Sector ${e.sector}`);
-    if (e.type === "over") { if (state === "play") finish(); else if (state === "title") begin("title"); }
   }
 }
 function placeCamera(dt, p) {
