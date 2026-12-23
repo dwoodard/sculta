@@ -91,7 +91,7 @@ export class Game {
     if (this.crashT > 0) {
       this.v = Math.max(0, this.v - 60 * dt); this.crashT -= dt;
       if (this.crashT <= 0) this.respawn();
-    } else if (input.brake) this.v = Math.max(0, this.v - 26 * dt);
+    } else if (input.brake) this.v = Math.max(0, this.v - 33.8 * dt);
     else if (this.boosting) { this.v = Math.min(V_BOOST, this.v + 26 * dt); this.boost = Math.max(0, this.boost - 26 * dt); }
     else if (this.v > V_MAX) this.v = Math.max(V_MAX, this.v - 9 * dt);
     else if (power && input.gas) this.v = Math.min(V_MAX, this.v + 17 * (1 - 0.8 * this.v / V_MAX) * dt);
