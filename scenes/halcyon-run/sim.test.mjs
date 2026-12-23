@@ -60,3 +60,10 @@ test("cells charge boost", () => {
 test("a ten minute ride stays sane", () => {
   for (const seed of [1, 2, 3]) { const g = run(new Game(seed), pilot, 600); assert.ok(g.s > 20000 && Number.isFinite(g.score)); assert.ok(g.topSpeed <= V_MAX + 0.01); assert.ok(g.cars.length < 60); }
 });
+test("traffic leaves open lanes: gaps vary instead of settling on the minimum", () => {
+  let looks = 0, open = 0, cars = 0;
+  for (let seed = 1; seed <= 6; seed++) { let i = 0; run(new Game(seed), pilot, 28, (g) => {
+    if (++i < 600 || i % 30) return; const near = g.cars.filter((c) => c.s > g.s && c.s < g.s + 150); looks++; cars += near.length; open += 4 - new Set(near.map((c) => c.lane)).size;
+  }); }
+  assert.ok(open / looks > 0.5, `open lanes ${open / looks}`); assert.ok(cars / looks > 2 && cars / looks < 7, `cars ${cars / looks}`);
+});

@@ -48,7 +48,7 @@ export class Game {
       time: 0, s: 0, d: laneD(1), v: 24, vd: 0, lean: 0, accel: 0, steer: 0,
       boost: 30, boosting: false, score: 0, combo: 1, comboT: 0, sector: 1,
       nearMisses: 0, cellsTaken: 0, crashes: 0, topSpeed: 0, bestCombo: 1,
-      crashT: 0, safeT: 2, scrapeT: 0, cars: [], cells: [], events: [], nextCell: 220, nextId: 1,
+      crashT: 0, safeT: 2, scrapeT: 0, cars: [], cells: [], events: [], nextCell: 220, nextId: 1, gaps: [],
     });
     this.spawn();
   }
@@ -61,8 +61,10 @@ export class Game {
       let front = this.s + 60;
       for (const c of this.cars) if (c.lane === lane) front = Math.max(front, c.s);
       for (;;) {
-        const s = front + (85 - 20 * hard) + r() * (190 - 70 * hard);
+        // roll each gap once and keep it until it is used: re-rolling every step would always settle on the shortest gap
+        const s = front + (this.gaps[lane] ??= (60 - 15 * hard) + r() * (210 - 60 * hard));
         if (s > this.s + VIEW) break;
+        this.gaps[lane] = undefined;
         const roll = r(), kind = roll < 0.6 ? "sedan" : roll < 0.83 || lane === 0 ? "van" : "truck";
         this.cars.push({ id: this.nextId++, kind, lane, s, d: laneD(lane), v: LANE_V[lane], tint: r(), ahead: true, blink: 0, turnT: 0, to: lane });
         front = s;
