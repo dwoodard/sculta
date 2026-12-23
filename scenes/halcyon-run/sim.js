@@ -61,7 +61,7 @@ export class Game {
       let front = this.s + 60;
       for (const c of this.cars) if (c.lane === lane) front = Math.max(front, c.s);
       for (;;) {
-        const s = front + (55 - 17 * hard) + r() * (130 - 60 * hard);
+        const s = front + (85 - 20 * hard) + r() * (190 - 70 * hard);
         if (s > this.s + VIEW) break;
         const roll = r(), kind = roll < 0.6 ? "sedan" : roll < 0.83 || lane === 0 ? "van" : "truck";
         this.cars.push({ id: this.nextId++, kind, lane, s, d: laneD(lane), v: LANE_V[lane], tint: r(), ahead: true, blink: 0, turnT: 0, to: lane });
