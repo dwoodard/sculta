@@ -31,12 +31,12 @@ test("steering right raises d, and the barrier holds the bike on the road", () =
   run(g, { steer: 1, gas: true }, 5, (x) => assert.ok(Math.abs(x.d) <= HALF_ROAD));
   assert.ok(g.drain().some((e) => e.type === "scrape"));
 });
-test("hitting a car crashes, resets the combo, and respawns", () => {
-  const g = empty(); g.v = 60; g.combo = 4; g.comboT = 5; g.cars = [car({ s: 40 })]; run(g, { steer: 0, gas: true }, 2);
-  assert.equal(g.crashes, 1); assert.equal(g.combo, 1);
+test("hitting a car crashes, loses the chain, and respawns", () => {
+  const g = empty(); g.v = 60; g.trick("Near miss", 100); g.cars = [car({ s: 40 })]; run(g, { steer: 0, gas: true }, 2);
+  assert.equal(g.crashes, 1); assert.equal(g.chain, null); assert.equal(g.bestChain, 0);
   run(g, { gas: true }, 2); assert.equal(g.crashes, 1); assert.ok(g.v > 20);
 });
-test("a close pass pays combo and boost; a wide pass pays nothing", () => {
+test("a close pass starts a chain and pays boost; a wide pass pays nothing", () => {
   for (const [gap, hits] of [[0.6, 1], [2.5, 0]]) {
     const g = empty(); g.v = 60; g.cars = [car({ s: 40, d: g.d + KINDS.sedan.hw + 0.32 + gap })]; const boost = g.boost;
     run(g, { gas: true }, 2); assert.equal(g.nearMisses, hits); assert.equal(g.crashes, 0); assert.equal(g.boost > boost, hits === 1);
@@ -81,23 +81,40 @@ test("driving into the side of a ramp truck still crashes", () => {
 test("holding the throttle through take-off does not flip the bike", () => {
   const g = empty(); g.v = 60; g.cars = [car({ kind: "ramp", s: 60 })]; run(g, { gas: true }, 5, () => assert.equal(g.flip, 0)); assert.equal(g.crashes, 0);
 });
-test("a finished spin lands clean and pays boost, combo and score", () => {
+test("a finished spin lands clean and pays boost and starts a chain", () => {
   const g = empty(); g.v = 50; g.boost = 0; const ev = hop(g, (x) => ({ steer: x.air && x.spin < TAU * 0.7 ? 1 : 0 })), land = ev.find((e) => e.type === "land");
-  assert.equal(land?.run, "360"); assert.equal(land.sketchy, false); assert.ok(g.boost > 15); assert.equal(g.combo, 2); assert.equal(g.crashes, 0);
+  assert.equal(land?.run, "360"); assert.equal(land.sketchy, false); assert.ok(g.boost > 10); assert.equal(g.crashes, 0);
 });
 test("landing half way round bails", () => {
   const g = empty(); g.v = 50; const ev = hop(g, (x) => ({ brake: x.air && x.vz < -3.1 }), 2);
   assert.ok(ev.some((e) => e.type === "crash" && e.bail)); assert.equal(g.landings, 0);
 });
-test("tricks in one jump multiply, repeats go stale", () => {
-  const g = empty(); g.v = 50; const spin = (x) => ({ steer: x.air && x.spin < TAU * 0.7 ? 1 : 0 });
-  const a = hop(g, spin).find((e) => e.type === "land"), comboA = 2; const b = hop(g, spin).find((e) => e.type === "land");
-  assert.equal(b.stale, true); assert.ok(b.points / g.combo < a.points / comboA);
-  const c = empty(); c.v = 50; const both = hop(c, (x) => ({ ...spin(x), superman: x.air && x.vz > -4 })).find((e) => e.type === "land");
-  assert.equal(both.run, "360 + Superman"); assert.ok(both.points > a.points * 2);
+const steady = (x) => ({ gas: x.bal < -0.08, brake: x.bal > 0.08 });
+test("a chain banks points x multiplier when the rider stops linking", () => {
+  const g = empty(); g.v = 50; const ev = hop(g, (x) => ({ steer: x.air && x.spin < TAU * 0.7 ? 1 : 0, superman: x.air && x.vz > -4 }), 6);
+  const land = ev.find((e) => e.type === "land"), bank = ev.find((e) => e.type === "bank");
+  assert.equal(land.run, "360 + Superman"); assert.equal(bank.mult, 2); assert.equal(bank.total, land.points * 2); assert.equal(g.bestChain, bank.total); assert.equal(g.chain, null);
 });
-test("a wheelie holds the combo timer", () => {
-  const g = empty(); g.v = 50; g.combo = 3; g.comboT = 1; run(g, { gas: true, nohands: true }, 4); assert.equal(g.combo, 3); run(g, { gas: true }, 3); assert.equal(g.combo, 1);
+test("repeats inside one chain are worth less", () => { const g = empty(); assert.equal(g.trick("360", 200), 200); assert.equal(g.trick("360", 200), 100); assert.equal(g.chain.mult, 2); });
+test("a balanced wheelie keeps the chain open and adds to it; setting it down lets it bank", () => {
+  const g = empty(); g.v = 50; g.trick("Near miss", 100); run(g, { nohands: true }, 0.05); assert.equal(g.manual, "Wheelie");
+  run(g, steady, 6); assert.equal(g.manual, "Wheelie"); assert.equal(g.chain.mult, 2); assert.ok(g.chain.pts > 700);
+  run(g, { ...steady(g), nohands: true }, 0.05); assert.equal(g.manual, null); run(g, {}, 3); assert.equal(g.chain, null); assert.ok(g.bestChain > 1400);
+});
+test("tapping the wheelie key is not a trick", () => { const g = empty(); g.v = 50; for (let i = 0; i < 10; i++) { run(g, { nohands: true }, 0.05); run(g, {}, 0.05); } assert.equal(g.chain, null); });
+test("nobody balances by doing nothing, and tipping over the back loses the chain", () => {
+  const g = empty(); g.v = 50; run(g, { nohands: true }, 0.05); run(g, {}, 6); assert.equal(g.manual, null);
+  const h = empty(); h.v = 50; h.trick("360", 200); run(h, { nohands: true }, 0.05); run(h, {}, 0.05); let lost = 0; run(h, { gas: true }, 1.2, () => { for (const e of h.drain()) if (e.type === "crash") lost = e.lost; });
+  assert.ok(lost >= 200); assert.equal(h.chain, null); assert.equal(h.crashes, 1);
+});
+test("holding the throttle into a wheelie does not tip it", () => { const g = empty(); g.v = 50; run(g, { gas: true, nohands: true }, 0.4); assert.equal(g.manual, "Wheelie"); assert.ok(Math.abs(g.bal) < 0.6); });
+test("balancing gets harder as the chain goes on", () => {
+  const hold = (strain) => { let sum = 0; for (let seed = 1; seed <= 20; seed++) { const g = empty(seed); g.v = 50; g.trick("360", 1); g.chain.strain = strain; run(g, { nohands: true }, 0.02); let t = 0; while (g.manual && t < 20) { g.step({}, DT); t += DT; } sum += t; } return sum / 20; };
+  const easy = hold(0), hard = hold(20); assert.ok(easy > 1 && hard < easy * 0.85, `${easy} ${hard}`);
+});
+test("hopping next to the guard rail grinds it, and jumping off links on", () => {
+  const g = empty(); g.v = 50; g.d = 8.1; run(g, { jump: true }, 0.4); run(g, {}, 1.6, (x) => { if (x.grind) x.bal = 0; }); assert.equal(g.grind, 1); assert.equal(g.d, 9.3);
+  const v = g.v; run(g, { jump: true }, 0.4, (x) => { x.bal = 0; }); run(g, {}, 0.1); assert.equal(g.grind, 0); assert.ok(g.air); run(g, {}, 1.5); assert.ok(Math.abs(g.d) < 7 && g.crashes === 0 && g.v > v - 5); assert.ok(g.chain.names.includes("Rail grind"));
 });
 test("coming down on a roof bounces instead of crashing", () => {
   const g = empty(); g.v = 28; g.launch(3, false); g.z = 3; g.cars = [car({ s: g.s, v: 28 })]; run(g, {}, 1.5); assert.equal(g.crashes, 0); assert.ok(g.drain().some((e) => e.type === "bounce"));
@@ -111,4 +128,11 @@ test("ramps work in the middle of a bend, hands off the steering", () => {
     g.s = s - 60; g.v = 65; g.d = laneD(1); g.cars = [car({ kind: "ramp", s: g.s + 40 })]; let top = 0; run(g, { gas: true }, 3, () => { top = Math.max(top, g.z); });
     assert.equal(g.crashes, 0); assert.ok(top > 5, `top ${top}`);
   }
+});
+test("a trick key pressed right at the lip counts", () => {
+  const g = empty(); g.v = 60; g.cars = [car({ kind: "ramp", s: 60 })]; let ev = [];
+  run(g, (x) => ({ gas: !x.air, brake: (!!x.ramp || x.air) && x.flip < TAU * 0.7 }), 5, () => ev.push(...g.drain())); assert.equal(ev.find((e) => e.type === "land")?.run, "Backflip");
+});
+test("a straight hop from the shoulder reaches the rail, from an outer lane it does not", () => {
+  for (const [d, want] of [[6.8, 1], [-6.8, -1], [laneD(3), 0]]) { const g = empty(); g.v = 50; g.d = d; run(g, { jump: true }, 0.4); run(g, {}, 1.6, (x) => { if (x.grind) x.bal = 0; }); assert.equal(g.grind, want, `from ${d}`); }
 });

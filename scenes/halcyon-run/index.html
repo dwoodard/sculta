@@ -14,13 +14,16 @@
   #tl { left: 28px; top: 22px; } #tr { right: 28px; top: 22px; text-align: right; } #br { right: 28px; bottom: 24px; text-align: right; }
   .big { font-size: 40px; font-weight: 800; font-style: italic; line-height: 1; } .small { font-size: 14px; color: #b4bfd4; margin-top: 6px; }
   #speed { font-size: 76px; }
-  #combo { font-size: 34px; font-weight: 800; font-style: italic; color: var(--neon); height: 40px; margin-top: 10px; }
-  #comboBar { height: 3px; width: 120px; background: var(--neon); transform-origin: left; }
   #bars { left: 28px; bottom: 28px; width: min(340px, 45vw); }
   .bar { height: 12px; background: #ffffff1f; border-radius: 3px; overflow: hidden; margin-top: 5px; } .bar i { display: block; height: 100%; width: 100%; transform-origin: left; background: var(--neon); }
   .lab { font-size: 13px; color: #b4bfd4; display: flex; justify-content: space-between; }
   #toast { left: 0; right: 0; top: 24%; text-align: center; font-size: 34px; font-weight: 800; font-style: italic; opacity: 0; } body.play #toast.on { opacity: 1; transition: none; }
-  #trick { left: 0; right: 0; bottom: 15%; text-align: center; font-size: 30px; font-weight: 800; font-style: italic; } #trick small { display: block; font-size: 20px; color: var(--neon); margin-top: 4px; } #trick.bad { color: #ffb0a0; }
+  #chain { left: 50%; bottom: 13%; transform: translateX(-50%); width: min(680px, 60vw); text-align: center; font-weight: 800; font-style: italic; }
+  #names { font-size: 21px; line-height: 1.25; } #total { font-size: 38px; color: var(--neon); line-height: 1.15; } #window { height: 4px; width: 220px; margin: 6px auto 0; background: #fff; transform-origin: center; }
+  #chain.banked #total { color: #6dffc4; font-size: 46px; } #chain.lost { color: #ff8a78; } #chain.lost #total { color: #ff8a78; text-decoration: line-through; }
+  #meter { position: fixed; left: 50%; top: 50%; width: 190px; height: 12px; margin: -6px -95px; border-radius: 6px; background: linear-gradient(90deg, #ff4a2e, #ffd24a 22%, #6dffc4 42%, #6dffc4 58%, #ffd24a 78%, #ff4a2e); box-shadow: 0 0 0 2px #05070dcc; }
+  #meter i { position: absolute; left: 50%; top: -7px; width: 6px; height: 26px; margin-left: -3px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 2px #05070d; }
+  #meter.up { transform: translateX(-190px) rotate(-90deg); }
   #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(transparent 35%, #ff2a10cc); }
   #menu { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 18px; padding: 0 0 7vh 6vw; background: linear-gradient(90deg, #05070ddd, #05070d55 45%, transparent 70%); }
   body.play #menu { display: none; }
@@ -35,17 +38,18 @@
 </head>
 <body>
 <div id="flash"></div>
-<div class="hud" id="tl"><div class="big" id="score">0</div><div class="small" id="best"></div><div id="combo"></div><div id="comboBar"></div></div>
+<div class="hud" id="tl"><div class="big" id="score">0</div><div class="small" id="best"></div></div>
 <div class="hud" id="tr"><div class="big" id="sector">Sector 1</div><div class="small" id="gate"></div></div>
 <div class="hud" id="bars"><div class="lab"><span>Boost</span></div><div class="bar" id="boostBar"><i></i></div></div>
 <div class="hud" id="br"><div class="big" id="speed">0</div><div class="small">km/h</div></div>
 <div class="hud" id="toast" role="status"></div>
-<div class="hud" id="trick"></div>
+<div class="hud" id="meter" hidden><i></i></div>
+<div class="hud" id="chain"><div id="names"></div><div id="total"></div><div id="window"></div></div>
 <main id="menu">
   <h1 id="title">Halcyon<span>Night Run</span></h1>
-  <p id="sub">Open road, all night. Hit the glowing ramp trucks, throw tricks in the air, and land clean to charge your boost.</p>
+  <p id="sub">Open road, all night. Hit the glowing ramp trucks, throw tricks, and link them with wheelies and rail grinds. Bail and you lose the chain.</p>
   <button id="go" disabled>Loading</button>
-  <dl id="keys"><dt>W / ↑</dt><dd>Throttle</dd><dt>S / ↓</dt><dd>Brake</dd><dt>A D / ← →</dt><dd>Lean</dd><dt>Shift</dt><dd>Boost</dd><dt>Space</dt><dd>Hold and let go to jump</dd><dt>In the air</dt><dd>A D spin · W S flip · Q no-hander · E superman</dd><dt>Q on the ground</dt><dd>Wheelie, keeps your combo alive</dd><dt>C · M · P</dt><dd>Camera · mute · pause</dd></dl>
+  <dl id="keys"><dt>W / ↑</dt><dd>Throttle</dd><dt>S / ↓</dt><dd>Brake</dd><dt>A D / ← →</dt><dd>Lean</dd><dt>Shift</dt><dd>Boost</dd><dt>Space</dt><dd>Hold and let go to jump</dd><dt>In the air</dt><dd>A D spin · W S flip · Q no-hander · E superman</dd><dt>Tap Q or E</dt><dd>Wheelie or stoppie: links tricks, balance with W S</dd><dt>Hop onto a rail</dt><dd>Grind: balance with A D, Space to jump off</dd><dt>C · M · P</dt><dd>Camera · mute · pause</dd></dl>
 </main>
 <script type="module">
 import * as THREE from "three";
@@ -54,7 +58,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { Game, pilot, SECTOR } from "./sim.js";
+import { Game, pilot, SECTOR, CHAIN_TIME } from "./sim.js";
 import { loadBike } from "./bike.js";
 import { loadWorld } from "./world.js";
 import { createAudio } from "./audio.js";
@@ -73,16 +77,16 @@ addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; cam
 // ---- state: "title" runs the autopilot demo behind the menu, "play" is the player's endless ride
 const audio = createAudio(), held = new Set();
 let bike, world, game, state = "title", paused = false, best = 0, cam = 0, crashSide = 1;
-try { best = +localStorage.getItem("halcyon-run-best") || 0; } catch {}
+try { best = +localStorage.getItem("halcyon-run-best-chains") || 0; } catch {}
 const newSeed = () => +params.get("seed") || (Math.random() * 1e9) | 0;
 function begin(next) { game = new Game(newSeed()); state = next; paused = false; acc = 0; world.reset(game); snapCam = true; document.body.classList.toggle("play", next === "play"); }
 function play() { if ($("go").disabled) return; audio.start(); if (paused) return pause(false); begin("play"); toast("Go"); }
 function menu(title, accent, sub, button) { $("title").replaceChildren(title, Object.assign(document.createElement("span"), { textContent: accent })); $("sub").textContent = sub; $("go").textContent = button; document.body.classList.remove("play"); $("go").focus(); }
 function pause(on) { if (state !== "play") return; paused = on; held.clear(); if (on) { saveBest(); menu("Paused", "", stats(), "Resume"); } else document.body.classList.add("play"); }
 // the ride never ends, so the best score is saved on pause, crash and leaving the page
-function saveBest() { if (state !== "play" || params.has("bot") || game.score <= best) return; best = Math.round(game.score); try { localStorage.setItem("halcyon-run-best", best); } catch {} }
+function saveBest() { if (state !== "play" || params.has("bot") || game.score <= best) return; best = Math.round(game.score); try { localStorage.setItem("halcyon-run-best-chains", best); } catch {} }
 const stats = () => `${(game.s / 1000).toFixed(1)} km, sector ${game.sector}
-${game.nearMisses} near misses, best combo ×${game.bestCombo}
+${game.nearMisses} near misses, best chain ${game.bestChain.toLocaleString()}
 Top speed ${Math.round(game.topSpeed * 3.6)} km/h`;
 addEventListener("pagehide", saveBest);
 $("go").onclick = () => { $("go").blur(); play(); };
@@ -104,14 +108,20 @@ function input() { const k = {}; for (const c of held) k[KEY[c]] = true; return 
 // ---- HUD
 let trickT = 0, toastT = 0, flash = 0, shake = 0;
 function toast(text) { $("toast").textContent = text; $("toast").classList.add("on"); toastT = 0.9; }
-function showTrick(text, detail = "", bad = false) { $("trick").replaceChildren(text, Object.assign(document.createElement("small"), { textContent: detail })); $("trick").classList.toggle("bad", bad); }
+function result(cls, text, total) { $("chain").className = `hud ${cls}`; $("names").textContent = text; $("total").textContent = total; $("window").style.transform = "scaleX(0)"; trickT = 1.8; }
+function hudChain(dt) {
+  const c = game.chain, air = game.air ? game.tricks() : []; trickT -= dt;
+  if (c || air.length) {   // the open chain, with the tricks of the current jump shown before they are landed
+    const names = [...(c ? c.names : []), ...air.map((a) => a[0])], shown = names.slice(-5), pts = (c ? c.pts : 0) + air.reduce((n, a) => n + a[1], 0), mult = Math.max(1, (c ? c.mult : 0) + air.length);
+    $("chain").className = "hud"; $("names").textContent = (names.length > 5 ? "… + " : "") + shown.join(" + "); $("total").textContent = `${Math.round(pts).toLocaleString()} × ${mult}`; trickT = 0;
+    $("window").style.transform = `scaleX(${c && !game.air && !game.manual && !game.grind ? clamp(c.t / CHAIN_TIME, 0, 1) : 1})`;
+  } else if (trickT <= 0) result("", "", "");
+  const m = $("meter"); m.hidden = !(game.manual || game.grind); m.classList.toggle("up", !!game.manual); m.firstChild.style.left = `${50 + clamp(game.bal, -1, 1) * 48}%`;
+}
 function hud(dt) {
-  if (game.air) { const t = game.tricks(); if (t.length) { showTrick(t.map((x) => x[0]).join(" + "), t.length > 1 ? `×${t.length}` : ""); trickT = 0.2; } }
-  else if ((trickT -= dt) < 0) $("trick").replaceChildren();
-  if ((toastT -= dt) < 0) $("toast").classList.remove("on");
+  hudChain(dt); if ((toastT -= dt) < 0) $("toast").classList.remove("on");
   flash = Math.max(0, flash - dt * 1.6); $("flash").style.opacity = flash;
   $("score").textContent = Math.round(game.score).toLocaleString(); $("best").textContent = best ? `Best ${best.toLocaleString()}` : "";
-  $("combo").textContent = game.combo > 1 ? `×${game.combo}` : ""; $("comboBar").style.transform = `scaleX(${clamp(game.comboT / 5, 0, 1)})`;
   $("sector").textContent = `Sector ${game.sector}`; $("gate").textContent = `Next gate ${Math.max(0, Math.ceil(game.sector * SECTOR - game.s))} m`;
   $("speed").textContent = Math.round(game.v * 3.6); $("boostBar").firstChild.style.transform = `scaleX(${game.boost / 100})`;
   document.documentElement.style.setProperty("--neon", `#${world.neon.getHexString()}`);
@@ -124,11 +134,12 @@ function events() {
   for (const e of game.drain()) {
     if (state !== "title") audio.play(e);
     const p = bike.vehicle.position;
-    if (e.type === "crash") { saveBest(); crashSide = game.lean < 0 ? -1 : 1; world.burst(tmp.copy(p).setY(p.y + 0.5), 130, 0xffa040, fwd.clone().multiplyScalar(game.v * 0.7), 14); if (state === "play") { flash = 1; shake = 1; toast(e.bail ? "Bail" : "Crash"); trickT = 0; } }
+    if (e.type === "crash") { saveBest(); crashSide = game.lean < 0 ? -1 : 1; world.burst(tmp.copy(p).setY(p.y + 0.5), 130, 0xffa040, fwd.clone().multiplyScalar(game.v * 0.7), 14); if (state === "play") { flash = 1; shake = 1; toast(e.bail ? "Bail" : "Crash"); if (e.lost) result("lost", "Chain lost", e.lost.toLocaleString()); } }
     if (e.type === "scrape") { tmp.set(0, 0.5, e.side * 0.5); world.burst(bike.vehicle.localToWorld(tmp), 30, 0xffc060, fwd.clone().multiplyScalar(game.v * 0.8), 5); shake = Math.max(shake, 0.4); }
     if (e.type === "cell") { world.burst(tmp.copy(p).setY(p.y + 1), 26, 0x40ffb0, fwd.clone().multiplyScalar(game.v), 6); toast("Boost +20"); }
     if (e.type === "near") toast(`${e.over ? "Over the top" : e.gap < 0.4 ? "Razor close" : "Near miss"} +${e.points}`);
-    if (e.type === "land") { showTrick(`${e.sketchy ? "Sketchy " : ""}${e.run}`, `+${e.points.toLocaleString()} · boost +${e.boost}${e.stale ? " · repeat" : ""}`, e.sketchy); trickT = 1.6; shake = Math.max(shake, 0.25); world.burst(tmp.copy(p).setY(p.y + 0.1), e.sketchy ? 14 : 50, e.sketchy ? 0xffa040 : 0x40ffb0, fwd.clone().multiplyScalar(game.v * 0.85), 7); }
+    if (e.type === "bank" && state === "play") result("banked", e.mult > 1 ? `${e.count} tricks × ${e.mult} · boost +${e.boost}` : "Banked", `+${e.total.toLocaleString()}`);
+    if (e.type === "land") { if (e.sketchy) toast("Sketchy"); shake = Math.max(shake, 0.25); world.burst(tmp.copy(p).setY(p.y + 0.1), e.sketchy ? 14 : 50, e.sketchy ? 0xffa040 : 0x40ffb0, fwd.clone().multiplyScalar(game.v * 0.85), 7); }
     if (e.type === "touch") shake = Math.max(shake, 0.12);
     if (e.type === "bounce") toast(`Roof bounce +${e.points}`);
     if (e.type === "sector") toast(`Sector ${e.sector}`);
@@ -156,11 +167,12 @@ function frame() {
   if (!paused) {
     time += dt; const cmd = state === "play" && !params.has("bot") ? input() : pilot(game);
     for (acc += dt; acc >= STEP; acc -= STEP) game.step(cmd, STEP);
+    if (game.grind) world.burst(bike.vehicle.localToWorld(tmp.set(-0.6, 0.05, 0)), 2, 0xffd080, fwd.clone().multiplyScalar(game.v * 0.75), 4);
     const p = game.track.at(game.s, game.d), crash = game.crashT > 0 ? Math.min(1, (1.5 - game.crashT) * 5) : 0;
     bike.vehicle.position.set(p.x, p.y + game.z, p.z); bike.vehicle.rotation.set(0, p.h - Math.atan2(game.vd, Math.max(game.v, 8)) * 0.8, Math.atan(p.slope));
     bike.vehicle.visible = game.safeT <= 0 || game.time < 2.1 || Math.floor(time * 12) % 2 === 0;   // blink while protected after a crash
     fwd.set(Math.cos(p.h), 0, -Math.sin(p.h));
-    bike.update(time, dt, { v: game.v, lean: game.lean, steer: game.steer, accel: game.accel, brake: cmd.brake, boost: game.boosting, crash, crashSide, air: game.air, vz: game.vz, spin: game.spin, flip: game.flip, grab: game.grab, charge: game.charge, wheelie: game.wheelie, onRamp: !!game.ramp && !game.air, lookIn: clamp(game.steer + game.track.curve(game.s + 50) * 200, -1, 1) });
+    bike.update(time, dt, { v: game.v, lean: game.lean, steer: game.steer, accel: game.accel, brake: cmd.brake, boost: game.boosting, crash, crashSide, air: game.air, vz: game.vz, spin: game.spin, flip: game.flip, grab: game.grab, charge: game.charge, wheelie: game.wheelie, manual: game.manual, grind: game.grind, bal: game.bal, onRamp: !!game.ramp && !game.air, lookIn: clamp(game.steer + game.track.curve(game.s + 50) * 200, -1, 1) });
     bike.vehicle.updateMatrixWorld(true); bike.leaner.localToWorld(tailWorld.copy(bike.tailPos));
     if (crash && game.v > 4) world.burst(tmp.copy(bike.vehicle.position).setY(p.y + 0.15), 2, 0xffb050, fwd.clone().multiplyScalar(game.v * 0.5), 5);
     placeCamera(dt, p); world.update(game, time, dt, camera, bike.vehicle.position, tailWorld); events(); hud(dt);

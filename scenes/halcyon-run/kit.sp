@@ -58,9 +58,9 @@ lamp_light = box(0.34, 1.5, 0.07, at=(0, -12.4, 7.76)) | mat("lamp_glow", color=
 
 # ---- checkpoint gantry (x = -20): spans the 18 m deck
 gantry_base = box(0.7, 0.1, 0.1, at=(-20, 0, 12.2)) | mat("dark_steel", color=(0.10, 0.11, 0.14), metallic=0.7, roughness=0.45)
-gantry_legs = [box(0.55, 0.55, 12.5, at=(-20, s * 9.7, 6.25)) for s in [-1, 1]] + [box(0.22, 19.4, 0.22, at=(-20 + a, 0, z)) for (a, z) in [(-0.35, 9.9), (-0.35, 12.2), (0.35, 9.9), (0.35, 12.2)]]
+gantry_legs = [box(0.55, 0.55, 12.5, at=(-20, s * 10.4, 6.25)) for s in [-1, 1]] + [box(0.22, 20.8, 0.22, at=(-20 + a, 0, z)) for (a, z) in [(-0.35, 9.9), (-0.35, 12.2), (0.35, 9.9), (0.35, 12.2)]]
   | mat("dark_steel", color=(0.10, 0.11, 0.14), metallic=0.7, roughness=0.45)
-gantry_neon = [box(0.10, 18.6, 0.10, at=(-20.52, 0, z)) for z in [9.75, 12.45]] + [box(0.10, 0.10, 11.9, at=(-20.33, s * 9.7, 6.15)) for s in [-1, 1]]
+gantry_neon = [box(0.10, 18.6, 0.10, at=(-20.52, 0, z)) for z in [9.75, 12.45]] + [box(0.10, 0.10, 11.9, at=(-20.33, s * 10.4, 6.15)) for s in [-1, 1]]
   | mat("neon", color=(1, 1, 1), emissive=(1, 1, 1))
 
 # ---- tunnel rib (x = -32): faceted arch with a light strip on its inner edge
