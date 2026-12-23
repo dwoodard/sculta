@@ -95,7 +95,8 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyM") toast(audio.toggle() ? "Muted" : "Sound on");
   if (e.code === "KeyP" || e.code === "Escape") pause(!paused);
 });
-addEventListener("keyup", (e) => held.delete(e.code)); addEventListener("blur", () => pause(true)); document.addEventListener("visibilitychange", () => { if (document.hidden) pause(true); });
+addEventListener("keyup", (e) => held.delete(e.code)); addEventListener("blur", () => held.clear());   // focus can flicker (overlays, extensions), so only a hidden tab pauses
+ document.addEventListener("visibilitychange", () => { if (document.hidden) pause(true); });
 function input() { const k = {}; for (const c of held) k[KEY[c]] = true; return { steer: (k.right ? 1 : 0) - (k.left ? 1 : 0), gas: !!k.gas, brake: !!k.brake, boost: !!k.boost }; }
 
 // ---- HUD
