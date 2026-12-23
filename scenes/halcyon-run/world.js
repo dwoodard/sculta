@@ -215,6 +215,7 @@ export async function loadWorld(scene) {
     burst,
     reset(game) {
       track = game.track; hist.length = 0;
+      for (const g of live.values()) { g.removeFromParent(); free[g.userData.kind].push(g); } live.clear();   // ids start over with each game
       for (const c of chunks.values()) for (const m of c.meshes) { m.geometry.dispose(); m.removeFromParent(); }
       for (const g of gates.values()) g.removeFromParent(); chunks = new Map(); gates = new Map();
     },
