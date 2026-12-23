@@ -90,7 +90,8 @@ pub(crate) fn expand_range(
     };
     if count_i64 as usize > max_iters {
         return Err(format!(
-            "{ctx}: range count ({count_i64}) exceeds limit ({max_iters})"
+            "{ctx}: range count ({count_i64}) exceeds limit ({max_iters}). \
+             Split into ranges of {max_iters} or fewer, one call each"
         ));
     }
     let count = count_i64 as usize;
@@ -128,7 +129,7 @@ pub(crate) fn expect_comp_list(val: Val, max_iters: usize, ctx: &str) -> Result<
     };
     if items.len() > max_iters {
         return Err(format!(
-            "{ctx}: list length ({}) exceeds limit ({max_iters})",
+            "{ctx}: list length ({}) exceeds limit ({max_iters}). Split the list into chunks of {max_iters} or fewer",
             items.len()
         ));
     }
@@ -168,7 +169,7 @@ pub(crate) fn concat_lists(
     let total = lhs.len().saturating_add(rhs.len());
     if total > max_len {
         return Err(format!(
-            "{ctx}: concatenated list length ({total}) exceeds limit ({max_len})"
+            "{ctx}: concatenated list length ({total}) exceeds limit ({max_len}). Keep combined lists at {max_len} items or fewer, or split into separate statements"
         ));
     }
     lhs.extend(rhs);
