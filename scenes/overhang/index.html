@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overhang</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink: #2a1830; --paper: #fff4e0; --yellow: #ffc21f; --red: #d6452a; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #5a4a70; color: var(--paper); font-family: "Avenir Next", "Trebuchet MS", system-ui, sans-serif; }
+  canvas { display: block; } [hidden] { display: none !important; }
+  .hud { position: fixed; pointer-events: none; font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 #2a1830aa, 0 0 12px #2a183088; font-weight: 700; }
+  body:not(.race) .hud { display: none; }
+  #place { left: 28px; top: 16px; font-size: 64px; font-weight: 800; line-height: 1; } #place small { font-size: 26px; }
+  #time { right: 28px; top: 20px; font-size: 32px; text-align: right; } #district { font-size: 16px; font-weight: 600; }
+  #track { left: 22%; right: 22%; top: 34px; height: 8px; border-radius: 4px; background: #fff4e080; } #track i { position: absolute; top: 50%; width: 18px; height: 18px; margin: -12px; border-radius: 50%; border: 3px solid var(--ink); } #track i.me { width: 24px; height: 24px; margin: -15px; border-color: #fff; z-index: 1; } #track b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--red); }
+  #count { left: 0; right: 0; top: 30%; text-align: center; font-size: 120px; font-weight: 800; }
+  #radio { left: 50%; bottom: 42px; transform: translateX(-50%); width: min(620px, 80vw); box-sizing: border-box; padding: 16px 22px; background: var(--ink); border-radius: 10px; font-size: 20px; line-height: 1.4; font-weight: 600; text-shadow: none; text-align: center; }
+  #hint { left: 0; right: 0; bottom: 40px; text-align: center; font-size: 20px; }
+  .panel { position: fixed; left: 6vw; bottom: 8vh; width: min(430px, 88vw); } body.race .panel { display: none; }
+  #shade { position: fixed; inset: 0; pointer-events: none; background: linear-gradient(90deg, #2a1830e6, #2a183099 38%, transparent 70%); } body.race #shade { display: none; }
+  h1 { margin: 0 0 10px; font-size: clamp(56px, 9vw, 112px); line-height: .9; font-weight: 800; letter-spacing: -.04em; color: var(--yellow); } h2 { margin: 0 0 14px; font-size: 40px; line-height: 1.05; }
+  p { font-size: 18px; line-height: 1.5; margin: 0 0 18px; } label { display: block; font-size: 15px; font-weight: 600; margin-bottom: 12px; }
+  input { display: block; width: 100%; box-sizing: border-box; margin-top: 5px; font: inherit; font-size: 18px; padding: 11px 13px; border: 2px solid transparent; border-radius: 8px; background: var(--paper); color: var(--ink); } input:focus { outline: none; border-color: var(--yellow); }
+  button { font: inherit; font-size: 18px; font-weight: 700; padding: 12px 22px; border: 0; border-radius: 8px; background: var(--yellow); color: var(--ink); cursor: pointer; } button:hover { background: #ffd65c; } button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; } button:disabled { opacity: .55; cursor: default; } button.quiet { background: #ffffff2b; color: var(--paper); } button.quiet:hover { background: #ffffff40; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; } ul { list-style: none; margin: 0 0 18px; padding: 0; } li { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: 19px; font-weight: 600; } li i { width: 18px; height: 18px; border-radius: 50%; flex: none; } li span { flex: 1; } li em { font-style: normal; font-size: 16px; color: #ffe9c4; } li strong { min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 16px; font-size: 16px; margin: 20px 0 0; } dt { font-weight: 700; color: var(--yellow); } dd { margin: 0; }
+  #error { color: #ffb4a0; min-height: 1.5em; margin: 10px 0 0; font-size: 16px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="shade"></div>
+<div class="hud" id="place"></div><div class="hud" id="track"></div><div class="hud" id="time"><div id="clock"></div><div id="district"></div></div>
+<div class="hud" id="count"></div><div class="hud" id="radio" role="status"></div><div class="hud" id="hint"></div>
+<main class="panel" id="menu">
+  <h1>Overhang</h1>
+  <p>The hanging city is being cut loose. You have one big arm and no jump. Swing for the last anchor.</p>
+  <form id="form"><label>Your name <input id="name" maxlength="14" autocomplete="off"></label><label>Room code <input id="room" maxlength="4" autocomplete="off" spellcheck="false"></label><button id="go" disabled>Loading</button></form>
+  <p id="error" role="alert"></p>
+</main>
+<section class="panel" id="lobby" hidden>
+  <h2>Room <span id="code"></span></h2><ul id="crew"></ul>
+  <div class="row"><button id="start">Start</button><button id="copy" class="quiet">Copy invite link</button></div>
+  <dl><dt>A / D</dt><dd>Run, and pump the swing</dd><dt>Mouse</dt><dd>Aim the arm</dd><dt>Hold click or Space</dt><dd>Hook a yellow ring</dd><dt>Hold right click or Shift</dt><dd>Hook a friend</dd><dt>W / S</dt><dd>Reel in, let out</dd><dt>M</dt><dd>Mute</dd></dl>
+</section>
+<section class="panel" id="results" hidden><h2 id="rtitle"></h2><ul id="rows"></ul><p id="rnext"></p></section>
+<script type="module">
+import * as THREE from "three";
+import { loadCrew, COLORS } from "./crew.js";
+import { loadWorld } from "./world.js";
+import { createAudio } from "./audio.js";
+import { Predictor } from "./net.js";
+import { COURSES } from "./courses.js";
+import { DT, TUNE, IDLE, newGame, target, anchorOf, frontX, progress, ranking, step, makePilot } from "./sim.js";
+
+const $ = (id) => document.getElementById(id), css = (c) => "#" + COLORS[c].toString(16).padStart(6, "0"), store = (k, v) => { try { return v === undefined ? sessionStorage.getItem(k) : sessionStorage.setItem(k, v); } catch { return null; } };
+const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36, 1, 0.5, 600), audio = createAudio();
+const resize = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }; addEventListener("resize", resize); resize();
+
+let ws = null, me = null, net = null, room = null, course = 0, puppets = {}, was = null, beeps = 0, retry = 0;
+let demo = null, pilots = {}, bot = null;   // bot: test aid, plays for you
+// ---- connection
+const link = () => `${location.origin}/#${room.code}`;
+function show(id) { for (const p of ["menu", "lobby", "results"]) $(p).hidden = p !== id; document.body.classList.toggle("race", id === "race"); }
+function connect(code, name) {
+  $("error").textContent = ""; ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws.onopen = () => ws.send(JSON.stringify({ t: "join", room: code, name, token: store("token:" + code) }));
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.t === "hello") { me = m.id; retry = 0; store("token:" + code, m.token); store("name", name); history.replaceState(null, "", "#" + code); net = new Predictor(me); }
+    else if (m.t === "room") { room = m; if (m.phase === "lobby") { demo ||= startDemo(); show("lobby"); } drawLobby(); syncPuppets(); }
+    else if (m.t === "round") { course = m.course; demo = null; net = Object.assign(new Predictor(me), { seq: net?.seq ?? 0 }); world.build(course); was = null; beeps = 0; camX = 0; show("race"); $("district").textContent = COURSES[course].name; }
+    else if (m.t === "s") net.receive(m);
+    else if (m.t === "results") drawResults(m);
+  };
+  ws.onclose = (e) => {
+    const why = { 4000: "Room codes are four letters.", 4001: "This seat was opened in another tab.", 4002: "That room is full.", 4004: "The server is full." }[e.code]; ws = null;
+    if (!why && me && retry++ < 5) { $("hint").textContent = "Connection lost. Reconnecting."; setTimeout(connect, 800, code, name); return; }
+    me = null; demo ||= startDemo(); show("menu"); $("error").textContent = why || "Could not reach the server."; $("go").disabled = false;
+  };
+}
+function drawLobby() {
+  $("code").textContent = room.code; const host = room.host === me;
+  $("crew").replaceChildren(...room.seats.map((p) => { const li = document.createElement("li"), i = document.createElement("i"), s = document.createElement("span"), e = document.createElement("em"); i.style.background = css(p.color); s.textContent = p.name + (p.id === me ? " (you)" : ""); e.textContent = p.here ? (p.id === room.host ? "Host" : "") : "Away"; li.append(i, s, e); return li; }));
+  $("start").disabled = !host; $("start").textContent = host ? "Start" : "Waiting for the host";
+}
+function drawResults(m) {
+  const by = Object.fromEntries(room.seats.map((p) => [p.id, p])); audio.update(0, 0);
+  const rows = m.last ? [...m.rows].sort((a, b) => (by[b.id]?.score ?? 0) + b.won - (by[a.id]?.score ?? 0) - a.won) : m.rows;
+  const total = (r) => (by[r.id]?.score ?? 0) + r.won;
+  $("rtitle").textContent = m.last ? `${by[rows[0].id]?.name ?? "The crew"} wins` : COURSES[course].name;
+  $("rows").replaceChildren(...rows.filter((r) => by[r.id]).map((r) => { const li = document.createElement("li"), i = document.createElement("i"), s = document.createElement("span"), e = document.createElement("em"), b = document.createElement("strong"); i.style.background = css(by[r.id].color); s.textContent = by[r.id].name; e.textContent = r.time === null ? "Did not finish" : r.time.toFixed(1) + " s"; b.textContent = total(r); li.append(i, s, e, b); return li; }));
+  $("rnext").textContent = m.last ? "The last cable goes, and the city drifts free. The voice on the radio laughs: \"Good crew.\"" : `Next: ${COURSES[course + 1].name}`; show("results");
+}
+$("form").onsubmit = (e) => { e.preventDefault(); audio.start(); const code = $("room").value.trim().toUpperCase(); if (!/^[A-Z]{4}$/.test(code)) { $("error").textContent = "Room codes are four letters."; return; } $("go").disabled = true; connect(code, $("name").value.trim()); };
+$("start").onclick = () => ws?.send('{"t":"start"}');
+$("copy").onclick = async () => { try { await navigator.clipboard.writeText(link()); $("copy").textContent = "Copied"; } catch { prompt("Invite link", link()); } setTimeout(() => ($("copy").textContent = "Copy invite link"), 1500); };
+$("room").value = /^#[A-Za-z]{4}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : Array.from({ length: 4 }, () => "BCDFGHJKLMNPRSTVWZ"[Math.floor(Math.random() * 18)]).join(""); $("name").value = store("name") || "";
+
+// ---- input
+const keys = new Set(), mouse = new THREE.Vector2(0.4, 0.4), ray = new THREE.Raycaster(), flat = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit = new THREE.Vector3(); let click = false, right = false;
+const typing = (e) => e.target.tagName === "INPUT" || e.target.tagName === "BUTTON";
+addEventListener("keydown", (e) => { if (typing(e)) return; if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault(); if (e.code === "KeyM" && !e.repeat) audio.mute(); keys.add(e.code); });
+addEventListener("keyup", (e) => keys.delete(e.code)); addEventListener("blur", () => { keys.clear(); click = right = false; }); addEventListener("contextmenu", (e) => e.preventDefault());
+addEventListener("pointermove", (e) => mouse.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)); addEventListener("pointerdown", (e) => { if (e.target === renderer.domElement) { if (e.button === 2) right = true; else click = true; document.activeElement?.blur(); } }); addEventListener("pointerup", (e) => { if (e.button === 2) right = false; else click = false; });
+const any = (...k) => k.some((c) => keys.has(c));
+function readInput(at) { ray.setFromCamera(mouse, camera); ray.ray.intersectPlane(flat, hit); return { mx: any("KeyD", "ArrowRight") - any("KeyA", "ArrowLeft"), my: any("KeyW", "ArrowUp") - any("KeyS", "ArrowDown"), aim: Math.atan2(hit.y - at.y, hit.x - at.x), hook: click || keys.has("Space"), pal: right || any("ShiftLeft", "ShiftRight") }; }
+
+// ---- scene
+const world = await loadWorld(scene), makeCrew = await loadCrew(scene);
+const reticle = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.06, 10, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthTest: false })); reticle.renderOrder = 4; scene.add(reticle);
+function startDemo() {   // the bots play behind the menu
+  const g = newGame(0, ["d0", "d1", "d2"]); g.tick = 0; pilots = Object.fromEntries(g.players.map((p) => [p.id, makePilot()])); const n = new Predictor("d0"); n.game = g; world.build(0); camX = 8; syncPuppets([0, 1, 2].map((c) => ({ id: "d" + c, name: "", color: c }))); return n;
+}
+function syncPuppets(seats = room?.phase === "lobby" || !room ? null : room.seats) { if (!seats) return; for (const id in puppets) if (!seats.some((p) => p.id === id)) { puppets[id].dispose(); delete puppets[id]; } for (const p of seats) puppets[p.id] ||= makeCrew(p); }
+let camX = 0, camY = 5, last = performance.now(), bank = 0, still = { x: 0, y: 0 };
+
+function hud(g, p) {
+  const t = g.tick * DT, order = ranking(g), n = order.indexOf(p) + 1; $("place").innerHTML = `${n}<small>${["st", "nd", "rd"][n - 1] ?? "th"}</small>`; $("clock").textContent = Math.max(0, p.done !== null ? p.done * DT : t).toFixed(1);
+  const track = $("track"); if (track.childElementCount !== g.players.length + 1) track.replaceChildren(document.createElement("b"), ...g.players.map((q) => { const i = document.createElement("i"); i.dataset.id = q.id; return i; }));
+  track.firstChild.style.width = Math.max(0, frontX(g) / COURSES[g.course].finish) * 100 + "%"; [...track.children].slice(1).forEach((i, k) => { const q = g.players[k]; i.className = q.id === me ? "me" : ""; i.style.left = progress(g, q) * 100 + "%"; i.style.background = css(room.seats.find((s) => s.id === q.id)?.color ?? 0); });
+  const left = Math.ceil(-t), story = COURSES[g.course].story; $("count").textContent = t < 0 ? (left <= 3 ? left : "") : t < 0.8 ? "Go" : ""; $("radio").hidden = t > 4; $("radio").textContent = story[t < -2.5 ? 0 : 1];
+  if (t < 0 && left <= 3 && left !== beeps) { beeps = left; audio.play("beep"); } if (t >= 0 && beeps) { beeps = 0; audio.play("go"); }
+  const held = g.players.some((q) => q.hook?.p === p.id && q.fly <= 0); $("hint").textContent = p.done !== null ? "You made it. Watching the others." : p.dead ? (p.dead * DT > TUNE.respawn ? "The collapse caught you. Hold on." : "") : held ? "Someone has you. Tap A and D to shake loose." : t > 4 && t < 14 && g.course === 0 && !p.falls && p.x < 14 ? "Aim at a yellow ring and hold click to swing" : "";
+}
+function sounds(p) {
+  const now = { hook: !!p.hook, on: !!p.hook && p.fly <= 0, ground: p.ground, bounce: p.bounce, falls: p.falls, cp: p.cp, done: p.done !== null, miss: p.miss };
+  if (was) { if ((now.hook && !was.hook) || (now.miss > was.miss)) audio.play("fire"); if (now.on && !was.on) audio.play("latch"); if (!now.hook && was.on) audio.play("release"); if (now.ground && !was.ground && !was.on) audio.play("land"); if (now.bounce > was.bounce) audio.play("bounce"); if (now.falls > was.falls) audio.play("fall"); if (now.cp > was.cp) audio.play("lantern"); if (now.done && !was.done) audio.play("done"); } was = now;
+}
+function frame(now) {
+  requestAnimationFrame(frame); const dt = Math.min(0.1, (now - last) / 1000), time = now / 1000; last = now; const racing = document.body.classList.contains("race"), n = racing ? net : demo; if (!n?.game) { if (!racing) renderer.render(scene, camera); return; }
+  bank += dt;
+  while (bank >= DT) {
+    bank -= DT;
+    if (racing) { const p = n.game.players.find((q) => q.id === me); const i = !p ? IDLE : bot ? bot(n.game, me) : readInput(puppets[me]?.pos ?? p); const m = n.local(i); if (ws?.readyState === 1) ws.send(JSON.stringify(m)); }
+    else { n.prev = n.places(); step(n.game, Object.fromEntries(n.game.players.map((p, k) => [p.id, n.game.tick < k * 50 ? IDLE : pilots[p.id](n.game, p.id)]))); if (n.game.players.every((p) => p.done !== null)) { demo = startDemo(); return; } }
+  }
+  const g = n.game, view = n.view(bank / DT, dt), focus = (racing && g.players.find((p) => p.id === me && p.done === null)) || g.players.filter((p) => p.done === null).sort((a, b) => b.x - a.x)[0] || g.players[0], at = view[focus.id];
+  for (const p of g.players) puppets[p.id]?.update(g, p, view[p.id], time, dt, view);
+  const tx = at.x + THREE.MathUtils.clamp(focus.vx * 0.35, -4, 6) + (racing ? 2 : -7), ty = THREE.MathUtils.clamp(at.y * 0.55 + 3.4, -1, 8), jump = Math.abs(tx - camX) > 40; camX = jump ? tx : camX + (tx - camX) * (1 - Math.exp(-dt * 5)); camY += (ty - camY) * (1 - Math.exp(-dt * 4));
+  camera.position.set(camX, camY + 0.6, 25.5); camera.lookAt(camX, camY, 0); world.update(g, time, dt, camera.position, focus.cp);
+  const mine = racing && g.players.find((p) => p.id === me), h = mine && mine.done === null && !mine.dead && !mine.hook && g.tick >= 0 ? target(g, mine) : null; reticle.visible = !!h; if (h) { const a = h.p !== undefined ? view[h.p] : anchorOf(g, h); reticle.position.set(a.x, a.y, 0.3); reticle.scale.setScalar(1 + Math.sin(time * 9) * 0.07); }
+  if (mine) { hud(g, mine); sounds(mine); audio.update(mine.done !== null || mine.dead ? 0 : Math.hypot(mine.vx, mine.vy), Math.max(0, 1 - (mine.x - frontX(g)) / 25)); }
+  renderer.render(scene, camera);
+}
+demo = startDemo(); $("go").disabled = false; $("go").textContent = "Join room"; requestAnimationFrame(frame);
+window.overhang = { get net() { return net; }, renderer, autoplay(on = true) { bot = on ? makePilot() : null; } };   // for browser tests
+</script>
+</body>
+</html>
