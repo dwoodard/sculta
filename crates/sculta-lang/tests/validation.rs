@@ -429,12 +429,14 @@ fn valid_mirror_and_align_axes_act_on_that_axis() {
 
 #[test]
 fn pipe_camera_and_light_names_point_to_the_render_step() {
+    // camera(), light(), and sun() are now supported glTF scene nodes (#472);
+    // unknown renderer-specific names and piping into light() still point to the render step.
     for src in [
-        "camera()",
-        "cam = camera(fov=30)",
-        "light()",
-        "sun()",
+        "lamp()",
+        "spot()",
+        "point_light()",
         "key = area_light(ev=1)",
+        "sky()",
         "p = box(1,1,1) | light()",
     ] {
         let e = pipe_err(src);
@@ -452,29 +454,23 @@ fn pipe_camera_and_light_names_point_to_the_render_step() {
 }
 
 #[test]
-fn pipe_unknown_names_get_a_suggestion_and_the_accepted_list() {
+fn pipe_unknown_names_get_a_suggestion_and_a_verified_fix() {
+    // A verified fix replaces the full accepted-name list.
     let e = pipe_err("p = bx(1,1,1)");
-    assert!(
-        e.contains("unknown function 'bx'")
-            && e.contains("did you mean 'box'")
-            && e.contains("accepted:"),
-        "{e}"
-    );
+    assert!(e.contains("unknown function 'bx'") && e.contains("did you mean 'box'") && e.ends_with("; fix: p = box(1,1,1)"), "{e}");
+    assert!(!e.contains("accepted:"), "{e}");
+    let e = pipe_err("p = box(1,1,1) | bevell(all, 0.1)");
+    assert!(e.contains("unknown pipeline op 'bevell'") && e.contains("did you mean 'bevel'"), "{e}");
+    assert!(e.ends_with("; fix: p = box(1,1,1) | bevel(all, 0.1)") && e.lines().count() == 1, "{e}");
+    // With no close name and no verified fix, the accepted list is still the guide (with no duplicates).
+    let e = pipe_err("p = zzqx(1,1,1)");
+    assert!(e.contains("unknown function 'zzqx'") && e.contains("accepted:") && !e.contains("fix:"), "{e}");
     let mut seen = std::collections::HashSet::new();
     let accepted = e.split("accepted: ").nth(1).unwrap_or_default().split(", ");
     let repeated: Vec<&str> = accepted.filter(|name| !seen.insert(*name)).collect();
     assert!(
         repeated.is_empty(),
         "names listed twice: {repeated:?} in {e}"
-    );
-    let e = pipe_err("p = box(1,1,1) | bevell(all, 0.1)");
-    assert!(
-        e.contains("unknown pipeline op 'bevell'") && e.contains("did you mean 'bevel'"),
-        "{e}"
-    );
-    assert!(
-        e.contains("accepted:") && e.contains("bevel") && e.lines().count() == 1,
-        "{e}"
     );
     let e = pipe_err("p = box(1,1,1, foo=3)");
     assert!(
@@ -532,7 +528,7 @@ fn sandbox_step_load_points_to_a_glb_without_requesting_a_step_upload() {
 
 #[test]
 fn pipe_surfaces_kernel_refusals_by_operation_name() {
-    assert!(pipe_err("p = text3d(\"A\u{e7}\", height=0.5, depth=0.1)")
+    assert!(pipe_err("p = text3d(\"A\u{4f60}\", height=0.5, depth=0.1)")
         .contains("text3d: unsupported character"));
     assert!(pipe_err("p = revolve([(0,0),(1,0),(-0.5,1),(0,1)])").contains("negative radius"));
     assert!(pipe_err("p = box(2,2,1) | inset(top, 5)").contains("does not fit"));
@@ -1411,4 +1407,68 @@ d = plate | bevel(between(top, sides), 0.02)
     let vc = obs.parts["c"].volume;
     let vd = obs.parts["d"].volume;
     assert!(vd < vc, "between(top, sides) bevels both outer and hole rims");
+}
+
+#[test]
+fn issue_850_851_852_pipe_facets_multi_section_and_grid_on() {
+    // #851: multi-height section() with explicit list and standalone range(start, stop, step)
+    let mut s = Scene::new();
+    s.strict_manifold = true;
+    let obs = eval_script(
+        &mut s,
+        Dialect::Pipe,
+        r#"
+tower = loft([(0, [(-4,-4),(4,-4),(4,4),(-4,4)]), (10, [(-2,-2),(2,-2),(2,2),(-2,2)])])
+areas = section(tower, z=[1, 5, 9])
+zs = range(0, 10, 4)
+section(tower, z=zs)
+assert len(areas) == 3
+assert areas[0] > areas[1]
+assert areas[1] > areas[2]
+"#,
+    )
+    .expect("multi-height section");
+    // 3 heights from z=[1,5,9] + 3 heights from range(0,10,4) = [0,4,8]
+    assert_eq!(obs.sections.len(), 6, "sections={:?}", obs.sections);
+    assert_eq!(obs.text.matches("query: section(tower,").count(), 6, "{}", obs.text);
+    assert!(obs.sections[0].report.area > obs.sections[1].report.area);
+    let json = serde_json::to_value(&obs).expect("serialize obs");
+    assert_eq!(json["sections"].as_array().unwrap().len(), 6);
+
+    // #850: facets(points, faces, t=, tags=) mitred shell + per-face tags
+    let mut s2 = Scene::new();
+    s2.strict_manifold = true;
+    let obs2 = eval_script(
+        &mut s2,
+        Dialect::Pipe,
+        r#"
+c = [(0,0,0), (4,0,1), (8,0,0), (0,3,0), (4,3,1), (8,3,0)]
+roof = facets(c, [(0,1,4,3), (1,2,5,4)], t=0.2, tags=["south", "north"])
+  | mat("glass", color=(0.4, 0.7, 0.9), faces="south")
+  | mat("metal", color=(0.5, 0.5, 0.55), faces="north")
+"#,
+    )
+    .expect("facets roof");
+    assert!(obs2.ok);
+    assert!(obs2.parts["roof"].watertight);
+    let roof_mesh = s2.get_part("roof").unwrap();
+    assert!(roof_mesh.materials.iter().any(|m| m.name == "glass"));
+    assert!(roof_mesh.materials.iter().any(|m| m.name == "metal"));
+
+    // #852: grid_on(face, du=, dv=, w=, d=, origin=) on a vertical facade and on a roof facet
+    let mut s3 = Scene::new();
+    s3.strict_manifold = true;
+    let obs3 = eval_script(
+        &mut s3,
+        Dialect::Pipe,
+        r#"
+facade = box(6, 0.4, 8, z0=0)
+mullions = facade | grid_on(front, du=1.5, dv=2.5, w=0.07, d=0.2, origin=(0, 0, 0))
+louvres = facade | grid_on(back, dv=1.0, w=0.05, d=0.15)
+"#,
+    )
+    .expect("grid_on facade");
+    assert!(obs3.ok);
+    assert!(obs3.parts["mullions"].watertight);
+    assert!(obs3.parts["louvres"].watertight);
 }

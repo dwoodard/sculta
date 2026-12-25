@@ -3,6 +3,7 @@
 //! - Non-linear deformers: `deform_simple` (bend, twist, taper), `deform_curve`, `deform_lattice`
 //!   with automatic edge pre-subdivision so coarse primitives deform smoothly!
 
+use crate::sorting::SharedSort as _;
 use crate::analytic::SurfaceRef;
 use crate::math::Vec3;
 use crate::mesh::{edge_key, PolyMesh};
@@ -101,11 +102,8 @@ fn subdivide_across_axis(mesh: &PolyMesh, axis: char, steps: usize, op_id: u32) 
     let coord = |v: Vec3| [v.x, v.y, v.z][ax];
     let bb = mesh.aabb();
     let (lo, len) = (coord(bb.min), coord(bb.size()));
-    let eps = 1e-9 * len.abs().max(1e-9);
-
     let cur = triangulate_for_deform(mesh, op_id);
-
-    // The planes strictly between two axis coordinates, as a range of `planes`.
+    let eps = 1e-9 * len.abs().max(1e-9);
     let between = |planes: &[f64], ta: f64, tb: f64| {
         let start = planes.partition_point(|&q| q <= ta.min(tb) + eps);
         let end = planes.partition_point(|&q| q < ta.max(tb) - eps);
@@ -115,7 +113,6 @@ fn subdivide_across_axis(mesh: &PolyMesh, axis: char, steps: usize, op_id: u32) 
         let t = [coord(m.verts[f[0]]), coord(m.verts[f[1]]), coord(m.verts[f[2]])];
         (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]))
     };
-    // Each crossed plane adds at most two triangles. A cut through an existing vertex adds one.
     let mut planes: Vec<f64> = Vec::new();
     for slabs in (1..=steps.clamp(1, 24)).rev() {
         planes = (1..slabs).map(|k| lo + len * k as f64 / slabs as f64).collect();
@@ -131,9 +128,35 @@ fn subdivide_across_axis(mesh: &PolyMesh, axis: char, steps: usize, op_id: u32) 
             break;
         }
     }
+    subdivide_triangulated_at_planes(cur, axis, &planes, eps, op_id)
+}
+
+/// Cut an already-triangulated mesh at explicit strictly-increasing axis coordinates `planes`.
+fn subdivide_triangulated_at_planes(
+    cur: PolyMesh,
+    axis: char,
+    planes: &[f64],
+    eps: f64,
+    op_id: u32,
+) -> PolyMesh {
     if planes.is_empty() {
         return cur;
     }
+    let ax = match axis {
+        'x' | 'X' => 0,
+        'y' | 'Y' => 1,
+        _ => 2,
+    };
+    let coord = |v: Vec3| [v.x, v.y, v.z][ax];
+    let between = |planes: &[f64], ta: f64, tb: f64| {
+        let start = planes.partition_point(|&q| q <= ta.min(tb) + eps);
+        let end = planes.partition_point(|&q| q < ta.max(tb) - eps);
+        start..end.max(start)
+    };
+    let span = |m: &PolyMesh, f: &[usize]| {
+        let t = [coord(m.verts[f[0]]), coord(m.verts[f[1]]), coord(m.verts[f[2]])];
+        (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]))
+    };
 
     let mut out = PolyMesh::new();
     out.verts = cur.verts.clone();
@@ -150,7 +173,7 @@ fn subdivide_across_axis(mesh: &PolyMesh, axis: char, steps: usize, op_id: u32) 
     for f in &cur.faces {
         let v = [f.verts[0], f.verts[1], f.verts[2]];
         let (t0, t1) = span(&cur, &f.verts);
-        let crossed = between(&planes, t0, t1);
+        let crossed = between(planes, t0, t1);
         tris.clear();
         if crossed.is_empty() {
             tris.push(v);
@@ -161,7 +184,7 @@ fn subdivide_across_axis(mesh: &PolyMesh, axis: char, steps: usize, op_id: u32) 
                 let (a, b) = (v[k], v[(k + 1) % 3]);
                 let (ta, tb) = (coord(cur.verts[a]), coord(cur.verts[b]));
                 ring.push((a, ta));
-                let cut = between(&planes, ta, tb);
+                let cut = between(planes, ta, tb);
                 if cut.is_empty() {
                     continue;
                 }
@@ -250,23 +273,27 @@ pub fn solidify_mesh(
     // Compute angle-weighted vertex pseudonormals & even-thickness miter scale factor
     let nv = mesh.verts.len();
     let mut v_norm = vec![Vec3::ZERO; nv];
-    let mut v_face_normals: Vec<Vec<Vec3>> = vec![Vec::new(); nv];
+    let mut v_face_normals: Vec<SmallVec<[Vec3; 6]>> = vec![SmallVec::new(); nv];
+    let mut keep_normals: Vec<Vec3> = Vec::with_capacity(keep_faces.len());
 
     for &fi in &keep_faces {
         let f = &mesh.faces[fi];
         let fnrm = mesh.face_normal(fi);
+        keep_normals.push(fnrm);
         if fnrm.len_sq() < 1e-12 { continue; }
         let k = f.verts.len();
-        for ci in 0..k {
-            let vi = f.verts[ci];
-            let p = mesh.verts[vi];
-            let prev = mesh.verts[f.verts[(ci + k - 1) % k]];
-            let next = mesh.verts[f.verts[(ci + 1) % k]];
-            let e1 = (prev - p).normalized();
-            let e2 = (next - p).normalized();
-            let ang = e1.dot(e2).clamp(-1.0, 1.0).acos().max(1e-4);
-            v_norm[vi] += fnrm * ang;
-            v_face_normals[vi].push(fnrm);
+        if k >= 3 {
+            let mut e1 = (mesh.verts[f.verts[k - 1]] - mesh.verts[f.verts[0]]).normalized();
+            for ci in 0..k {
+                let vi = f.verts[ci];
+                let p = mesh.verts[vi];
+                let next = mesh.verts[f.verts[if ci + 1 < k { ci + 1 } else { 0 }]];
+                let e2 = (next - p).normalized();
+                let ang = e1.dot(e2).clamp(-1.0, 1.0).acos().max(1e-4);
+                v_norm[vi] += fnrm * ang;
+                v_face_normals[vi].push(fnrm);
+                e1 = -e2;
+            }
         }
     }
 
@@ -294,6 +321,8 @@ pub fn solidify_mesh(
     let inner_fac = (off - 1.0) * 0.5;
 
     let mut out = PolyMesh::new();
+    out.verts.reserve(nv * 2);
+    out.faces.reserve(keep_faces.len() * 2 + 16);
     out.materials = mesh.materials.clone();
     out.smooth_angle_deg = mesh.smooth_angle_deg;
     out.weighted_normals = mesh.weighted_normals;
@@ -335,12 +364,15 @@ pub fn solidify_mesh(
         }
     }
 
-    // Track directed boundary edges of the kept face set so we bridge the rim deterministically
-    let mut dir_count: std::collections::BTreeMap<(usize, usize), usize> =
-        std::collections::BTreeMap::new();
+    // Track directed boundary edges of the kept face set via O(V + E) counting buckets (zero BTreeMap).
+    let outer_tag = crate::mesh::Tag::from("outer");
+    let cavity_tag = crate::mesh::Tag::from("cavity");
+    let rim_tag = crate::mesh::Tag::from("rim");
+    let mut edge_counts = vec![0u32; nv];
+    let mut total_he = 0usize;
     let mut has_pinched_face = false;
     let mut turned_inside_out = false;
-    for &fi in &keep_faces {
+    for (kfi, &fi) in keep_faces.iter().enumerate() {
         let f = &mesh.faces[fi];
         let k = f.verts.len();
         // Outer shell face (original winding)
@@ -350,7 +382,7 @@ pub fn solidify_mesh(
             ov.push(outer_map[vi].expect("kept-face vertex mapped to outer shell"));
             iv.push(inner_map[vi].expect("kept-face vertex mapped to inner shell"));
         }
-        let ofi = out.add_face(ov, op_id, Some("outer"));
+        let ofi = out.add_face_with_tag(ov, op_id, Some(&outer_tag));
         out.faces[ofi].mat_id = f.mat_id;
         for t in &f.tags { out.faces[ofi].add_tag(t.clone()); }
         if let Some(sr) = f.surface {
@@ -366,7 +398,7 @@ pub fn solidify_mesh(
 
         // Inner shell face (reversed winding)
         iv.reverse();
-        let ifi = out.add_face(iv, op_id, Some("cavity"));
+        let ifi = out.add_face_with_tag(iv, op_id, Some(&cavity_tag));
         out.faces[ifi].mat_id = f.mat_id;
         if let Some(sr) = f.surface {
             let iid = if sr.same_sense {
@@ -380,7 +412,7 @@ pub fn solidify_mesh(
         }
 
         // Guard against excessive thickness folding/inverting outer or inner offset faces
-        let orig_n = mesh.face_normal(fi);
+        let orig_n = keep_normals[kfi];
         if orig_n.len_sq() > 1e-12 {
             let out_n = out.face_normal(ofi);
             let in_n = out.face_normal(ifi);
@@ -419,8 +451,9 @@ pub fn solidify_mesh(
 
         for ci in 0..k {
             let a = f.verts[ci];
-            let b = f.verts[(ci + 1) % k];
-            *dir_count.entry((a, b)).or_insert(0) += 1;
+            let b = f.verts[if ci + 1 < k { ci + 1 } else { 0 }];
+            edge_counts[a.min(b)] += 1;
+            total_he += 1;
 
             // A rim can fold past the axis without flipping a face normal or
             // producing a detectable intersection. Check before welding changes
@@ -436,16 +469,81 @@ pub fn solidify_mesh(
         }
     }
 
-    // Bridge every naked boundary half-edge (a -> b where (b -> a) is absent) with a rim quad
-    for (&(a, b), &cnt) in &dir_count {
-        if cnt == 1 && !dir_count.contains_key(&(b, a)) {
-            let oa = outer_map[a].expect("boundary vertex mapped to outer shell");
-            let ob = outer_map[b].expect("boundary vertex mapped to outer shell");
-            let ib = inner_map[b].expect("boundary vertex mapped to inner shell");
-            let ia = inner_map[a].expect("boundary vertex mapped to inner shell");
-            // Outer face uses (oa -> ob), inner reversed face uses (ib -> ia), so rim uses (ob -> oa -> ia -> ib)
-            out.add_face(smallvec![ob, oa, ia, ib], op_id, Some("rim"));
+    // Bridge every naked boundary half-edge (a -> b used once where b -> a is absent) in ascending (a, b) order.
+    let mut fill = vec![0u32; nv];
+    let mut acc = 0u32;
+    for u in 0..nv {
+        fill[u] = acc;
+        acc += edge_counts[u];
+    }
+    let mut grouped: Vec<(u32, u8)> = vec![(0, 0); total_he];
+    for &fi in &keep_faces {
+        let fv = &mesh.faces[fi].verts;
+        let k = fv.len();
+        for ci in 0..k {
+            let a = fv[ci];
+            let b = fv[if ci + 1 < k { ci + 1 } else { 0 }];
+            let (u, v, dir_bit) = if a <= b { (a, b, 1u8) } else { (b, a, 2u8) };
+            let pos = fill[u] as usize;
+            fill[u] = (pos + 1) as u32;
+            grouped[pos] = (v as u32, dir_bit);
         }
+    }
+    let mut rim_edges: Vec<(usize, usize)> = Vec::new();
+    let mut start = 0usize;
+    for (u, &end_u32) in fill.iter().enumerate() {
+        let end = end_u32 as usize;
+        let bucket = &mut grouped[start..end];
+        start = end;
+        if bucket.is_empty() {
+            continue;
+        }
+        if bucket.len() <= 16 {
+            for idx in 1..bucket.len() {
+                let cur = bucket[idx];
+                let mut j = idx;
+                while j > 0 && bucket[j - 1].0 > cur.0 {
+                    bucket[j] = bucket[j - 1];
+                    j -= 1;
+                }
+                bucket[j] = cur;
+            }
+        } else {
+            bucket.sort_unstable_by_key(|&(v, _)| v);
+        }
+        let mut i = 0;
+        let len = bucket.len();
+        while i < len {
+            let v = bucket[i].0 as usize;
+            let mut fwd = 0u32;
+            let mut rev = 0u32;
+            let mut j = i;
+            while j < len && bucket[j].0 as usize == v {
+                if bucket[j].1 == 1 {
+                    fwd += 1;
+                } else {
+                    rev += 1;
+                }
+                j += 1;
+            }
+            if u != v {
+                if fwd == 1 && rev == 0 {
+                    rim_edges.push((u, v));
+                } else if rev == 1 && fwd == 0 {
+                    rim_edges.push((v, u));
+                }
+            }
+            i = j;
+        }
+    }
+    rim_edges.sort_unstable();
+    for (a, b) in rim_edges {
+        let oa = outer_map[a].expect("boundary vertex mapped to outer shell");
+        let ob = outer_map[b].expect("boundary vertex mapped to outer shell");
+        let ib = inner_map[b].expect("boundary vertex mapped to inner shell");
+        let ia = inner_map[a].expect("boundary vertex mapped to inner shell");
+        // Outer face uses (oa -> ob), inner reversed face uses (ib -> ia), so rim uses (ob -> oa -> ia -> ib)
+        out.add_face_with_tag(smallvec![ob, oa, ia, ib], op_id, Some(&rim_tag));
     }
 
     if has_pinched_face {
@@ -454,10 +552,13 @@ pub fn solidify_mesh(
     }
 
     out.ensure_outward_winding();
-    if out.faces.len() <= 8_000 && crate::boolean::has_self_intersections(&out) {
-        return Err(format!(
-            "solidify thickness ({thickness}) produces a self-intersecting shell; reduce thickness"
-        ));
+    if out.faces.len() <= 8_000 {
+        if crate::boolean::has_self_intersections(&out) {
+            return Err(format!(
+                "solidify thickness ({thickness}) produces a self-intersecting shell; reduce thickness"
+            ));
+        }
+        out.add_certificates(true, false);
     }
     if turned_inside_out {
         return Err(format!(
@@ -921,6 +1022,8 @@ fn solidify_trimmed_z_caps(
     }
 
     let mut out = PolyMesh::new();
+    out.verts.reserve(nv * 2);
+    out.faces.reserve(keep_faces.len() * 2 + 16);
     out.materials = mesh.materials.clone();
     out.smooth_angle_deg = mesh.smooth_angle_deg;
     out.weighted_normals = mesh.weighted_normals;
@@ -1065,7 +1168,65 @@ fn restore_deformed_shell_winding(mesh: &mut PolyMesh, pre_shells: &[(Vec<usize>
     }
 }
 
-/// Non-linear Simple Deform modifiers (`bend`, `twist`, `taper`) matching Blender's SimpleDeform math.
+/// Linear affine shear along `axis`, displacing vertices along `dir` by `(coord(axis) - min_axis) * factor`.
+/// Keeps the `min_axis` face planted while leaning the part along `dir`, preserving volume and watertightness.
+pub fn deform_shear(
+    mesh: &PolyMesh,
+    axis: char,
+    dir: char,
+    factor: f64,
+    subdivs: usize,
+    op_id: u32,
+) -> Result<PolyMesh, String> {
+    check_axis(axis)?;
+    check_axis(dir)?;
+    let ax = axis.to_ascii_lowercase();
+    let dr = dir.to_ascii_lowercase();
+    if ax == dr {
+        return Err(format!(
+            "deform('shear'): shear direction '{dir}' must differ from axis '{axis}'"
+        ));
+    }
+    if !factor.is_finite() {
+        return Err(format!(
+            "deform('shear'): factor must be finite (got {factor})"
+        ));
+    }
+    if mesh.faces.is_empty() {
+        return Err("deform: empty mesh".into());
+    }
+    let mut out = if subdivs > 0 {
+        subdivide_across_axis(mesh, axis, subdivs.clamp(2, 24), op_id)
+    } else {
+        let mut cloned = mesh.clone();
+        cloned.clear_surfaces();
+        cloned
+    };
+    let pre_shells = capture_shell_signs(&out);
+    let bb = out.aabb();
+    let min_t = match ax {
+        'x' => bb.min.x,
+        'y' => bb.min.y,
+        _ => bb.min.z,
+    };
+    for v in &mut out.verts {
+        let t = match ax {
+            'x' => v.x,
+            'y' => v.y,
+            _ => v.z,
+        };
+        let shift = (t - min_t) * factor;
+        match dr {
+            'x' => v.x += shift,
+            'y' => v.y += shift,
+            _ => v.z += shift,
+        }
+    }
+    restore_deformed_shell_winding(&mut out, &pre_shells);
+    Ok(out)
+}
+
+/// Non-linear Simple Deform modifiers (`bend`, `twist`, `taper`, `shear`) matching Blender's SimpleDeform math.
 pub fn deform_simple(
     mesh: &PolyMesh,
     mode: &str,
@@ -1075,6 +1236,13 @@ pub fn deform_simple(
     subdivs: usize,
     op_id: u32,
 ) -> Result<PolyMesh, String> {
+    if mode.eq_ignore_ascii_case("shear") {
+        let default_dir = match axis.to_ascii_lowercase() {
+            'x' | 'y' => 'z',
+            _ => 'x',
+        };
+        return deform_shear(mesh, axis, default_dir, factor, subdivs, op_id);
+    }
     check_axis(axis)?;
     if mesh.faces.is_empty() {
         return Err("deform: empty mesh".into());
@@ -1122,18 +1290,13 @@ pub fn deform_simple(
         "taper" => {
             let k = factor.clamp(-0.95, 4.0);
             for v in &mut out.verts {
-                let rel = *v - c;
                 let u = match axis {
                     'x' | 'X' => (v.x - min_t) / span_t,
                     'y' | 'Y' => (v.y - min_t) / span_t,
                     _ => (v.z - min_t) / span_t,
                 };
                 let sc = (1.0 + k * u).max(0.05);
-                *v = match axis {
-                    'x' | 'X' => Vec3::new(v.x, c.y + rel.y * sc, c.z + rel.z * sc),
-                    'y' | 'Y' => Vec3::new(c.x + rel.x * sc, v.y, c.z + rel.z * sc),
-                    _ => Vec3::new(c.x + rel.x * sc, c.y + rel.y * sc, v.z),
-                };
+                *v = taper_point_about(*v, c, axis, sc);
             }
         }
         "bend" => {
@@ -1169,7 +1332,7 @@ pub fn deform_simple(
                 }
             }
         }
-        other => return Err(format!("deform: unknown mode '{other}' (expected bend|twist|taper|curve|lattice)")),
+        other => return Err(format!("deform: unknown mode '{other}' (expected bend|twist|taper|shear|curve|lattice)")),
     }
 
     restore_deformed_shell_winding(&mut out, &pre_shells);
@@ -1183,6 +1346,19 @@ pub fn deform_curve(
     axis: char,
     op_id: u32,
 ) -> Result<PolyMesh, String> {
+    deform_curve_subdivs(mesh, path, axis, 1, op_id)
+}
+
+/// Like [`deform_curve`], slicing across `axis` at every interior path vertex's arc-length
+/// position plus `subdivs - 1` extra subdivisions per path segment so flat faces fold cleanly
+/// along straight rows without diagonal creasing (#896).
+pub fn deform_curve_subdivs(
+    mesh: &PolyMesh,
+    path: &[Vec3],
+    axis: char,
+    subdivs: usize,
+    op_id: u32,
+) -> Result<PolyMesh, String> {
     check_axis(axis)?;
     if path.len() < 2 {
         return Err("deform_curve requires at least 2 path points".into());
@@ -1190,13 +1366,11 @@ pub fn deform_curve(
     if path.len() > 256 {
         return Err("deform_curve exceeds 256 path points".into());
     }
-    let mut out = subdivide_across_axis(mesh, axis, path.len().clamp(8, 24), op_id);
-    let pre_shells = capture_shell_signs(&out);
-    let bb = out.aabb();
-    let c = bb.center();
-    let sz = bb.size();
+    if subdivs == 0 {
+        return Err("deform_curve requires subdivs >= 1".into());
+    }
 
-    // Arc-length parameterization of path
+    // Arc-length parameterization of path computed first so cut planes align with path stations.
     let mut cum = vec![0.0f64; path.len()];
     for i in 1..path.len() {
         cum[i] = cum[i - 1] + (path[i] - path[i - 1]).len();
@@ -1205,6 +1379,92 @@ pub fn deform_curve(
     if total_len < 1e-6 {
         return Err("deform_curve path has zero length".into());
     }
+
+    let bb0 = mesh.aabb();
+    let sz0 = bb0.size();
+    let (lo0, span0) = match axis {
+        'x' | 'X' => (bb0.min.x, sz0.x.max(1e-6)),
+        'y' | 'Y' => (bb0.min.y, sz0.y.max(1e-6)),
+        _ => (bb0.min.z, sz0.z.max(1e-6)),
+    };
+    let eps = 1e-9 * span0.abs().max(1e-9);
+    let sub = subdivs.clamp(1, 16);
+
+    // Build candidate cut planes at each interior path vertex arc-length plus `sub` subdivisions
+    // per segment (when `sub > 1`). Respect the 40k-triangle budget by reducing `sub` or thinning.
+    let cur = triangulate_for_deform(mesh, op_id);
+    let ax_i = match axis {
+        'x' | 'X' => 0,
+        'y' | 'Y' => 1,
+        _ => 2,
+    };
+    let coord_v = |v: Vec3| [v.x, v.y, v.z][ax_i];
+    let build_planes = |k_sub: usize| -> Vec<f64> {
+        let mut ps = Vec::with_capacity(path.len() * k_sub);
+        for i in 0..(path.len() - 1) {
+            let s0 = cum[i];
+            let s1 = cum[i + 1];
+            if s1 - s0 <= 1e-12 {
+                continue;
+            }
+            if i > 0 {
+                let q = lo0 + (s0 / total_len) * span0;
+                if q > lo0 + eps && q < lo0 + span0 - eps {
+                    ps.push(q);
+                }
+            }
+            for step in 1..k_sub {
+                let s = s0 + (s1 - s0) * (step as f64) / (k_sub as f64);
+                let q = lo0 + (s / total_len) * span0;
+                if q > lo0 + eps && q < lo0 + span0 - eps {
+                    ps.push(q);
+                }
+            }
+        }
+        ps.sort_shared_by(f64::total_cmp);
+        let dedup_tol = 1e-7 * span0;
+        let mut deduped: Vec<f64> = Vec::with_capacity(ps.len());
+        for q in ps {
+            if deduped.last().is_none_or(|&prev| q - prev > dedup_tol) {
+                deduped.push(q);
+            }
+        }
+        deduped
+    };
+    let est_tris = |planes: &[f64]| -> usize {
+        cur.faces
+            .iter()
+            .map(|f| {
+                let t0 = coord_v(cur.verts[f.verts[0]])
+                    .min(coord_v(cur.verts[f.verts[1]]))
+                    .min(coord_v(cur.verts[f.verts[2]]));
+                let t1 = coord_v(cur.verts[f.verts[0]])
+                    .max(coord_v(cur.verts[f.verts[1]]))
+                    .max(coord_v(cur.verts[f.verts[2]]));
+                let start = planes.partition_point(|&q| q <= t0 + eps);
+                let end = planes.partition_point(|&q| q < t1 - eps);
+                2 * end.saturating_sub(start) + 1
+            })
+            .sum()
+    };
+
+    let mut planes = build_planes(sub);
+    if est_tris(&planes) > 40_000 {
+        let mut k_try = sub;
+        while k_try > 1 && est_tris(&planes) > 40_000 {
+            k_try -= 1;
+            planes = build_planes(k_try);
+        }
+        while planes.len() > 2 && est_tris(&planes) > 40_000 {
+            planes = planes.into_iter().step_by(2).collect();
+        }
+    }
+
+    let mut out = subdivide_triangulated_at_planes(cur, axis, &planes, eps, op_id);
+    let pre_shells = capture_shell_signs(&out);
+    let bb = out.aabb();
+    let c = bb.center();
+    let sz = bb.size();
 
     // Build parallel-transport frames (T, N, B) along path
     let n = path.len();
@@ -1296,5 +1556,287 @@ pub fn deform_lattice(mesh: &PolyMesh, corners: &[Vec3; 8], op_id: u32) -> Resul
         *v = c0 * (1.0 - t) + c1 * t;
     }
     restore_deformed_shell_winding(&mut out, &pre_shells);
+    Ok(out)
+}
+
+#[inline]
+fn taper_point_about(p: Vec3, origin: Vec3, axis: char, scale: f64) -> Vec3 {
+    let rel = p - origin;
+    match axis {
+        'x' | 'X' => Vec3::new(p.x, origin.y + rel.y * scale, origin.z + rel.z * scale),
+        'y' | 'Y' => Vec3::new(origin.x + rel.x * scale, p.y, origin.z + rel.z * scale),
+        _ => Vec3::new(origin.x + rel.x * scale, origin.y + rel.y * scale, p.z),
+    }
+}
+
+/// Sample full-range tapered vertex positions about the local origin (`0, 0, 0`) in original
+/// vertex order without mutating topology (#894).
+///
+/// Follows Blender `MOD_simpledeform.cc` (`simpleDeform_taper`, GPL-2.0-or-later): transverse
+/// coordinates scale linearly with `scale = 1.0 + factor * (coord / span)` so unit scale occurs
+/// at axial coordinate zero. Rejects invalid axes, non-finite factors, zero axial span, and any
+/// vertex whose transverse scale becomes non-positive (`<= 0`).
+pub fn taper_positions(mesh: &PolyMesh, axis: char, factor: f64) -> Result<Vec<Vec3>, String> {
+    check_axis(axis)?;
+    if !factor.is_finite() {
+        return Err("taper_positions: factor must be finite".into());
+    }
+    if mesh.verts.is_empty() {
+        return Err("taper_positions: empty mesh".into());
+    }
+    let bb = mesh.aabb();
+    let sz = bb.size();
+    let span = match axis {
+        'x' | 'X' => sz.x,
+        'y' | 'Y' => sz.y,
+        _ => sz.z,
+    };
+    if !span.is_finite() || span <= 1e-12 {
+        return Err(format!(
+            "taper_positions: mesh has zero extent along axis '{axis}'"
+        ));
+    }
+    let mut out = Vec::with_capacity(mesh.verts.len());
+    for &p in &mesh.verts {
+        let coord = match axis {
+            'x' | 'X' => p.x,
+            'y' | 'Y' => p.y,
+            _ => p.z,
+        };
+        let scale = 1.0 + factor * (coord / span);
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err(format!(
+                "taper_positions: factor {factor} reverses or collapses section (scale={scale})"
+            ));
+        }
+        out.push(taper_point_about(p, Vec3::ZERO, axis, scale));
+    }
+    Ok(out)
+}
+
+/// Propagation axes for [`wave_heights`] (#893).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaveMotion {
+    /// Planar wave travelling along X (`|p.x - origin.x|`).
+    X,
+    /// Planar wave travelling along Y (`|p.y - origin.y|`).
+    Y,
+    /// Circular/radial wave expanding from `origin` in the XY plane.
+    XY,
+}
+
+/// Sample signed single-precision truncated-Gaussian wave heights at `points` without modifying
+/// mesh topology (#893).
+///
+/// Uses the truncated Gaussian pulse from Blender `MOD_wave.cc` (`waveModifier_do`,
+/// GPL-2.0-or-later) with narrowness `1.5`, shifted by `offset` and zeroed at `|d| >= width`.
+/// When `repeat` is `true`, distances wrap symmetrically with period `2 * width`.
+pub fn wave_heights(
+    points: &[Vec3],
+    motion: WaveMotion,
+    origin: Vec3,
+    offset: f64,
+    width: f64,
+    height: f64,
+    repeat: bool,
+) -> Result<Vec<f32>, String> {
+    if !origin.is_finite() || !offset.is_finite() || !width.is_finite() || !height.is_finite() {
+        return Err("wave_heights: parameters must be finite".into());
+    }
+    let w = width as f32;
+    if w <= 0.0 {
+        return Err("wave_heights: width must be positive".into());
+    }
+    const NARROWNESS: f32 = 1.5;
+    let nw = NARROWNESS * w;
+    let edge_val = (-(nw * nw)).exp();
+    let h = height as f32;
+    let off = offset as f32;
+    let period = 2.0 * w;
+
+    let mut out = Vec::with_capacity(points.len());
+    for &p in points {
+        if !p.is_finite() {
+            return Err("wave_heights: input point is non-finite".into());
+        }
+        let dx = (p.x - origin.x) as f32;
+        let dy = (p.y - origin.y) as f32;
+        let dist = match motion {
+            WaveMotion::X => dx.abs(),
+            WaveMotion::Y => dy.abs(),
+            WaveMotion::XY => dx.hypot(dy),
+        };
+        let mut x = dist - off;
+        if repeat {
+            // Wrap symmetrically into [-w, w] with period 2*w.
+            let m = (x + w).rem_euclid(period) - w;
+            x = m;
+        }
+        if x.abs() >= w {
+            out.push(0.0);
+        } else {
+            let nx = NARROWNESS * x;
+            let pulse = (-(nx * nx)).exp() - edge_val;
+            out.push(h * pulse);
+        }
+    }
+    Ok(out)
+}
+
+#[inline]
+fn splitmix64(mut z: u64) -> u64 {
+    z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+#[inline]
+fn noise_grad3(ix: i64, iy: i64, iz: i64, seed: u64, dx: f64, dy: f64, dz: f64) -> f64 {
+    // Hash integer lattice corner with SplitMix64 (pure integer ops -> identical bits native & WASM).
+    let mut h = seed ^ 0x243F_6A88_85A3_08D3;
+    h = splitmix64(h ^ (ix as u64));
+    h = splitmix64(h ^ (iy as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    h = splitmix64(h ^ (iz as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9));
+    // Ken Perlin's 12 improved 3D cube-edge gradient directions.
+    match (h & 15) as u8 {
+        0 | 12 => dx + dy,
+        1 | 13 => -dx + dy,
+        2 => dx - dy,
+        3 => -dx - dy,
+        4 => dx + dz,
+        5 => -dx + dz,
+        6 => dx - dz,
+        7 => -dx - dz,
+        8 => dy + dz,
+        9 | 14 => -dy + dz,
+        10 => dy - dz,
+        _ => -dy - dz,
+    }
+}
+
+#[inline]
+fn perlin_fade(t: f64) -> f64 {
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
+
+/// Deterministic improved Perlin 3D gradient noise in `[0.0, 1.0]` using SplitMix64 lattice hashing (#463).
+///
+/// Uses only `+`, `-`, `*`, and `floor` so native and WASM builds return identical bits. A fixed
+/// irrational offset keeps whole-number grid coordinates `(i, j, 0)` off the zero-crossing lattice.
+pub fn noise3(x: f64, y: f64, z: f64, seed: u64) -> f64 {
+    // Fixed irrational offset so integer grids do not collapse to 0.5.
+    let px = x + 0.314_159_265_358_979_3;
+    let py = y + 0.271_828_182_845_904_5;
+    let pz = z + 0.161_803_398_874_989_5;
+
+    let xi = px.floor() as i64;
+    let yi = py.floor() as i64;
+    let zi = pz.floor() as i64;
+    let xf = px - (xi as f64);
+    let yf = py - (yi as f64);
+    let zf = pz - (zi as f64);
+
+    let u = perlin_fade(xf);
+    let v = perlin_fade(yf);
+    let w = perlin_fade(zf);
+
+    let n000 = noise_grad3(xi, yi, zi, seed, xf, yf, zf);
+    let n100 = noise_grad3(xi + 1, yi, zi, seed, xf - 1.0, yf, zf);
+    let n010 = noise_grad3(xi, yi + 1, zi, seed, xf, yf - 1.0, zf);
+    let n110 = noise_grad3(xi + 1, yi + 1, zi, seed, xf - 1.0, yf - 1.0, zf);
+    let n001 = noise_grad3(xi, yi, zi + 1, seed, xf, yf, zf - 1.0);
+    let n101 = noise_grad3(xi + 1, yi, zi + 1, seed, xf - 1.0, yf, zf - 1.0);
+    let n011 = noise_grad3(xi, yi + 1, zi + 1, seed, xf, yf - 1.0, zf - 1.0);
+    let n111 = noise_grad3(xi + 1, yi + 1, zi + 1, seed, xf - 1.0, yf - 1.0, zf - 1.0);
+
+    let x00 = n000 + u * (n100 - n000);
+    let x10 = n010 + u * (n110 - n010);
+    let x01 = n001 + u * (n101 - n001);
+    let x11 = n011 + u * (n111 - n011);
+    let y0 = x00 + v * (x10 - x00);
+    let y1 = x01 + v * (x11 - x01);
+    let val = y0 + w * (y1 - y0);
+    (0.5 + 0.5 * val).clamp(0.0, 1.0)
+}
+
+/// Zero-centered multi-octave fractal Brownian motion in `[-1.0, 1.0]` (#771, #463).
+pub fn fbm3(p: Vec3, octaves: usize, seed: u64) -> f64 {
+    let octs = octaves.clamp(1, 12);
+    let mut sum = 0.0;
+    let mut amp = 1.0;
+    let mut freq = 1.0;
+    let mut norm = 0.0;
+    for oct in 0..octs {
+        let s = splitmix64(seed.wrapping_add((oct as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)));
+        let n = 2.0 * noise3(p.x * freq, p.y * freq, p.z * freq, s) - 1.0;
+        sum += amp * n;
+        norm += amp;
+        amp *= 0.5;
+        freq *= 2.0;
+    }
+    if norm > 0.0 {
+        (sum / norm).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// Displace every shared vertex along its area-weighted outward normal by
+/// `amount * fbm3(p * scale, octaves, seed)` (#771, #463).
+pub fn deform_noise(
+    mesh: &PolyMesh,
+    amount: f64,
+    scale: f64,
+    octaves: usize,
+    seed: u64,
+    _op_id: u32,
+) -> Result<PolyMesh, String> {
+    if !amount.is_finite() {
+        return Err(format!("deform('noise'): amount must be finite (got {amount})"));
+    }
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err(format!("deform('noise'): scale must be finite and > 0 (got {scale})"));
+    }
+    if !(1..=12).contains(&octaves) {
+        return Err(format!(
+            "deform('noise'): octaves must be in 1..=12 (got {octaves})"
+        ));
+    }
+    if mesh.verts.is_empty() || mesh.faces.is_empty() {
+        return Err("deform('noise'): empty mesh".into());
+    }
+
+    let mut acc = vec![Vec3::ZERO; mesh.verts.len()];
+    for (fi, f) in mesh.faces.iter().enumerate() {
+        let n = mesh.face_normal(fi);
+        let a = mesh.face_area(fi);
+        if n.len_sq() <= 1e-24 || !a.is_finite() || a <= 0.0 {
+            continue;
+        }
+        let w = n.normalized() * a;
+        for &vi in &f.verts {
+            if vi < acc.len() {
+                acc[vi] += w;
+            }
+        }
+    }
+
+    let shells = capture_shell_signs(mesh);
+    let mut out = mesh.clone();
+    out.surfaces.clear();
+    for f in &mut out.faces {
+        f.surface = None;
+    }
+    for (vi, v) in out.verts.iter_mut().enumerate() {
+        let n_len = acc[vi].len();
+        if n_len > 1e-12 {
+            let n = acc[vi] / n_len;
+            let disp = amount * fbm3(*v * scale, octaves, seed);
+            *v += n * disp;
+        }
+    }
+    restore_deformed_shell_winding(&mut out, &shells);
+    out.clear_certs();
     Ok(out)
 }

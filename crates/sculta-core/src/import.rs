@@ -4,21 +4,267 @@
 //! Designed for fast, deterministic headless processing & CAD round-tripping.
 
 use crate::math::{Aabb, Vec3};
-use crate::mesh::{Material, PolyMesh, Texture};
+use crate::mesh::{Material, PolyMesh, Tag, Texture};
 use serde_json::Value;
 use smallvec::SmallVec;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-const MAX_IMPORT_BYTES: usize = 32 * 1024 * 1024;
-const MAX_IMPORT_FACES: usize = 200_000;
+pub const DEFAULT_MAX_IMPORT_BYTES: usize = 32 * 1024 * 1024;
+pub const DEFAULT_MAX_IMPORT_FACES: usize = 200_000;
 
+static MAX_IMPORT_BYTES_OVERRIDE: AtomicUsize = AtomicUsize::new(0);
+static MAX_IMPORT_FACES_OVERRIDE: AtomicUsize = AtomicUsize::new(0);
+
+/// Active byte budget for untrusted/local mesh imports (defaults to 32 MiB; override via
+/// [`set_import_limits`] or `SCULTA_MAX_IMPORT_BYTES` in CLI/MCP).
+pub fn max_import_bytes() -> usize {
+    let v = MAX_IMPORT_BYTES_OVERRIDE.load(Ordering::Relaxed);
+    if v == 0 { DEFAULT_MAX_IMPORT_BYTES } else { v }
+}
+
+/// Active face budget for mesh imports and default per-part scene cap (defaults to 200,000;
+/// override via [`set_import_limits`] or `SCULTA_MAX_FACES` in CLI/MCP).
+pub fn max_import_faces() -> usize {
+    let v = MAX_IMPORT_FACES_OVERRIDE.load(Ordering::Relaxed);
+    if v == 0 { DEFAULT_MAX_IMPORT_FACES } else { v }
+}
+
+/// Override process-wide import byte and/or face budgets (intended for local CLI / MCP startup
+/// flags such as `--max-faces` / `--max-import-bytes`; `sculta-server` keeps defaults).
+pub fn set_import_limits(max_bytes: Option<usize>, max_faces: Option<usize>) {
+    if let Some(b) = max_bytes {
+        MAX_IMPORT_BYTES_OVERRIDE.store(b, Ordering::Relaxed);
+    }
+    if let Some(f) = max_faces {
+        MAX_IMPORT_FACES_OVERRIDE.store(f, Ordering::Relaxed);
+    }
+}
+
+/// Apply `SCULTA_MAX_IMPORT_BYTES` and `SCULTA_MAX_FACES` environment overrides if present.
+pub fn apply_env_import_limits() {
+    if let Ok(raw) = std::env::var("SCULTA_MAX_IMPORT_BYTES") {
+        if let Ok(v) = raw.trim().parse::<usize>() {
+            if v > 0 {
+                MAX_IMPORT_BYTES_OVERRIDE.store(v, Ordering::Relaxed);
+            }
+        }
+    }
+    if let Ok(raw) = std::env::var("SCULTA_MAX_FACES") {
+        if let Ok(v) = raw.trim().parse::<usize>() {
+            if v > 0 {
+                MAX_IMPORT_FACES_OVERRIDE.store(v, Ordering::Relaxed);
+            }
+        }
+    }
+}
+
+/// Fast 3-word position key mixer for open-addressed vertex welding.
+#[inline]
+pub(crate) fn pos_key_hash(x: u64, y: u64, z: u64) -> u64 {
+    let mut h = x.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h ^= y.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h = (h ^ (h >> 30)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^= z.wrapping_mul(0xD6E8_FEB8_6659_FD93);
+    h ^ (h >> 31)
+}
+
+/// Flat open-addressed hash table mapping 3-word exact or quantized position keys to vertex IDs.
+struct PosWeldTable {
+    /// Stores `entry_idx + 1` (`0` = empty slot).
+    slots: Vec<u32>,
+    entries: Vec<([u64; 3], u32)>,
+    mask: usize,
+}
+
+impl PosWeldTable {
+    fn with_capacity(expected_verts: usize) -> Self {
+        let cap = (expected_verts.saturating_mul(2)).max(64).next_power_of_two();
+        Self {
+            slots: vec![0u32; cap],
+            entries: Vec::with_capacity(expected_verts),
+            mask: cap - 1,
+        }
+    }
+
+    fn clear(&mut self) {
+        if !self.entries.is_empty() {
+            self.slots.fill(0);
+            self.entries.clear();
+        }
+    }
+
+    #[cold]
+    fn grow(&mut self) {
+        let new_cap = (self.slots.len() * 2).max(64);
+        let new_mask = new_cap - 1;
+        let mut new_slots = vec![0u32; new_cap];
+        for (ei, &(key, _)) in self.entries.iter().enumerate() {
+            let mut idx = (pos_key_hash(key[0], key[1], key[2]) as usize) & new_mask;
+            while new_slots[idx] != 0 {
+                idx = (idx + 1) & new_mask;
+            }
+            new_slots[idx] = (ei + 1) as u32;
+        }
+        self.slots = new_slots;
+        self.mask = new_mask;
+    }
+
+    #[inline]
+    fn get_or_insert(&mut self, key: [u64; 3], add_vert: impl FnOnce() -> usize) -> usize {
+        if self.entries.len() * 10 >= self.slots.len() * 7 {
+            self.grow();
+        }
+        let mask = self.mask;
+        let mut idx = (pos_key_hash(key[0], key[1], key[2]) as usize) & mask;
+        loop {
+            let slot = self.slots[idx];
+            if slot == 0 {
+                let vi = add_vert();
+                let ei = self.entries.len();
+                self.entries.push((key, vi as u32));
+                self.slots[idx] = (ei + 1) as u32;
+                return vi;
+            }
+            let entry = &self.entries[(slot - 1) as usize];
+            if entry.0 == key {
+                return entry.1 as usize;
+            }
+            idx = (idx + 1) & mask;
+        }
+    }
+}
+
+/// Fast exact check matching `MeshInvariants::compute`: only flips when `boundary_edges == 0`
+/// and `signed_volume < 0.0`, short-circuiting the edge pass whenever `signed_volume >= 0.0`.
 fn ensure_outward_winding_if_closed(mesh: &mut PolyMesh) {
-    let inv = crate::invariants::MeshInvariants::compute(mesh);
-    if inv.boundary_edges == 0 && inv.signed_volume < 0.0 {
+    let verts = mesh.verts.len();
+    if verts == 0 || mesh.faces.is_empty() {
+        return;
+    }
+    let mut bb = Aabb::empty();
+    for &v in &mesh.verts {
+        bb.include(v);
+    }
+    let vol_origin = if bb.is_valid() && bb.center().is_finite() {
+        bb.center()
+    } else {
+        Vec3::ZERO
+    };
+    let mut vol6 = 0.0f64;
+    for (fi, f) in mesh.faces.iter().enumerate() {
+        let fv = &f.verts;
+        let n = fv.len();
+        if n < 3 || fv.iter().any(|&vi| vi >= verts) {
+            continue;
+        }
+        if n == 3 {
+            let a = mesh.verts[fv[0]] - vol_origin;
+            let b = mesh.verts[fv[1]] - vol_origin;
+            let c = mesh.verts[fv[2]] - vol_origin;
+            vol6 += a.dot(b.cross(c));
+        } else {
+            for [ia, ib, ic] in mesh.triangulate_face(fi) {
+                let a = mesh.verts[ia] - vol_origin;
+                let b = mesh.verts[ib] - vol_origin;
+                let c = mesh.verts[ic] - vol_origin;
+                vol6 += a.dot(b.cross(c));
+            }
+        }
+    }
+    if vol6 >= 0.0 || vol6.is_nan() {
+        return;
+    }
+    if has_zero_boundary_edges(mesh) {
         mesh.flip_winding();
     }
+}
+
+/// Exact `boundary_edges == 0` check via `O(V + E)` counting-bucket edge grouping.
+fn has_zero_boundary_edges(mesh: &PolyMesh) -> bool {
+    let verts = mesh.verts.len();
+    let mut counts = vec![0u32; verts + 1];
+    for f in &mesh.faces {
+        let fv = &f.verts;
+        let n = fv.len();
+        if fv.iter().any(|&vi| vi >= verts) {
+            continue;
+        }
+        for i in 0..n {
+            let u = fv[i];
+            let v = if i + 1 < n { fv[i + 1] } else { fv[0] };
+            if u != v {
+                counts[u.min(v) + 1] += 1;
+            }
+        }
+    }
+    let mut total = 0u32;
+    for c in &mut counts[1..] {
+        let sz = *c;
+        *c = total;
+        total += sz;
+    }
+    if total == 0 {
+        return true;
+    }
+    let mut buckets = vec![0u32; total as usize];
+    for f in &mesh.faces {
+        let fv = &f.verts;
+        let n = fv.len();
+        if fv.iter().any(|&vi| vi >= verts) {
+            continue;
+        }
+        for i in 0..n {
+            let u = fv[i];
+            let v = if i + 1 < n { fv[i + 1] } else { fv[0] };
+            if u != v {
+                let (lo, hi) = if u < v { (u, v as u32) } else { (v, u as u32) };
+                let slot = counts[lo + 1] as usize;
+                counts[lo + 1] = (slot + 1) as u32;
+                buckets[slot] = hi;
+            }
+        }
+    }
+    for lo in 0..verts {
+        let start = counts[lo] as usize;
+        let end = counts[lo + 1] as usize;
+        let len = end - start;
+        if len == 0 {
+            continue;
+        }
+        if len == 1 {
+            return false;
+        }
+        let slice = &mut buckets[start..end];
+        if len <= 16 {
+            for i in 1..len {
+                let cur = slice[i];
+                let mut j = i;
+                while j > 0 && slice[j - 1] > cur {
+                    slice[j] = slice[j - 1];
+                    j -= 1;
+                }
+                slice[j] = cur;
+            }
+        } else {
+            slice.sort_unstable();
+        }
+        let mut i = 0;
+        while i < len {
+            let hi = slice[i];
+            let mut j = i + 1;
+            while j < len && slice[j] == hi {
+                j += 1;
+            }
+            if j - i == 1 {
+                return false;
+            }
+            i = j;
+        }
+    }
+    true
 }
 
 /// Compute a scale-adaptive quantization multiplier from mesh bounds so micro-scale (`um`) imports
@@ -35,19 +281,50 @@ fn weld_quant_from_aabb(bb: &Aabb) -> f64 {
     (1e5 / scale).min(1e12)
 }
 
-fn weld_key_q(v: Vec3, quant: f64) -> (i64, i64, i64) {
-    (
-        (v.x * quant).round() as i64,
-        (v.y * quant).round() as i64,
-        (v.z * quant).round() as i64,
-    )
+fn weld_key_q(v: Vec3, quant: f64) -> [u64; 3] {
+    [
+        ((v.x * quant).round() as i64) as u64,
+        ((v.y * quant).round() as i64) as u64,
+        ((v.z * quant).round() as i64) as u64,
+    ]
 }
 
 // OBJ and STL contain explicit coordinates. Weld coincident positions without
 // snapping distinct vertices to the GLB import grid.
-fn exact_position_key(v: Vec3) -> (u64, u64, u64) {
+#[inline]
+fn exact_position_key(v: Vec3) -> [u64; 3] {
     let bits = |x: f64| if x == 0.0 { 0 } else { x.to_bits() };
-    (bits(v.x), bits(v.y), bits(v.z))
+    [bits(v.x), bits(v.y), bits(v.z)]
+}
+
+/// Fast ASCII decimal integer parser for OBJ face indices, falling back to `str::parse`
+/// on edge cases so error diagnostics stay identical.
+#[inline]
+fn parse_obj_index(idx_str: &str, tok: &str) -> Result<isize, String> {
+    let bytes = idx_str.as_bytes();
+    if !bytes.is_empty() && bytes.len() <= 15 {
+        let (neg, start) = if bytes[0] == b'-' {
+            (true, 1usize)
+        } else {
+            (false, 0usize)
+        };
+        if start < bytes.len() {
+            let mut acc = 0isize;
+            let mut ok = true;
+            for &b in &bytes[start..] {
+                let d = b.wrapping_sub(b'0');
+                if d > 9 {
+                    ok = false;
+                    break;
+                }
+                acc = acc * 10 + (d as isize);
+            }
+            if ok {
+                return Ok(if neg { -acc } else { acc });
+            }
+        }
+    }
+    idx_str.parse().map_err(|e| format!("OBJ face index '{tok}': {e}"))
 }
 
 /// Iterate Wavefront OBJ physical lines separated by `\r\n`, `\n`, or standalone `\r` (#845).
@@ -112,17 +389,23 @@ pub fn read_obj_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
 /// Defaults to Z-up (`false`) unless `# up: Y` appears in the header comments or `yup = Some(true)`.
 /// When Y-up conversion is active, coordinates are mapped `(x, y, z) -> (x, -z, y)` to match GLB import.
 pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyMesh, String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("OBJ exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
+    let max_bytes = max_import_bytes();
+    let max_faces = max_import_faces();
+    if bytes.len() > max_bytes {
+        return Err(format!("OBJ exceeds max size ({max_bytes} bytes)"));
     }
     let text = std::str::from_utf8(bytes).map_err(|e| format!("OBJ invalid UTF-8: {e}"))?;
     let convert_yup = yup
         .or_else(|| detect_obj_yup_header(text))
         .unwrap_or(false);
-    let mut raw_verts: Vec<Vec3> = Vec::new();
+    let est_verts = (bytes.len() / 64).min(max_faces);
+    let mut raw_verts: Vec<Vec3> = Vec::with_capacity(est_verts);
+    let mut raw_to_welded: Vec<u32> = Vec::with_capacity(est_verts);
     let mut mesh = PolyMesh::new();
-    let mut weld: HashMap<(u64, u64, u64), usize> = HashMap::new();
-    let imported_tag = [crate::mesh::Tag::from("imported")];
+    mesh.verts.reserve(est_verts);
+    mesh.faces.reserve(est_verts);
+    let mut weld = PosWeldTable::with_capacity(est_verts);
+    let imported_tag = Tag::from("imported");
 
     let mut face_count = 0;
     let mut lines = obj_lines(text);
@@ -139,6 +422,84 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
         if !continued.is_empty() {
             continued.push_str(l);
             l = &continued;
+        }
+        if l.is_empty() {
+            continue;
+        }
+        if l.is_ascii() {
+            let mut parts = l.split_ascii_whitespace();
+            let Some(tag) = parts.next() else { continue };
+            if tag == "v" {
+                let x: f64 = parts.next().ok_or("OBJ v missing x")?.parse().map_err(|e| format!("OBJ v x: {e}"))?;
+                let y: f64 = parts.next().ok_or("OBJ v missing y")?.parse().map_err(|e| format!("OBJ v y: {e}"))?;
+                let z: f64 = parts.next().ok_or("OBJ v missing z")?.parse().map_err(|e| format!("OBJ v z: {e}"))?;
+                if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+                    return Err("OBJ contains non-finite vertex coordinate".into());
+                }
+                let p = if convert_yup {
+                    Vec3::new(x, -z, y)
+                } else {
+                    Vec3::new(x, y, z)
+                };
+                raw_verts.push(p);
+                raw_to_welded.push(u32::MAX);
+            } else if tag == "f" {
+                if face_count >= max_faces {
+                    return Err(format!("OBJ exceeds max face budget ({max_faces})"));
+                }
+                let mut raw_face: SmallVec<[usize; 4]> = SmallVec::new();
+                for tok in parts {
+                    let idx_str = match tok.as_bytes().iter().position(|&b| b == b'/') {
+                        Some(p) => &tok[..p],
+                        None => tok,
+                    };
+                    if idx_str.is_empty() {
+                        continue;
+                    }
+                    let raw_idx = parse_obj_index(idx_str, tok)?;
+                    let vi = if raw_idx > 0 {
+                        (raw_idx - 1) as usize
+                    } else if raw_idx < 0 {
+                        let abs = raw_idx.unsigned_abs();
+                        if abs > raw_verts.len() {
+                            return Err(format!("OBJ negative vertex index {raw_idx} out of range"));
+                        }
+                        raw_verts.len() - abs
+                    } else {
+                        return Err("OBJ vertex index 0 is invalid".into());
+                    };
+                    if vi >= raw_verts.len() {
+                        return Err(format!("OBJ vertex index {raw_idx} out of range"));
+                    }
+                    raw_face.push(vi);
+                }
+                if raw_face.len() < 3 {
+                    continue;
+                }
+                face_count += 1;
+                let mut face_verts: SmallVec<[usize; 4]> = SmallVec::with_capacity(raw_face.len());
+                for vi in raw_face {
+                    let cached = raw_to_welded[vi];
+                    let mapped = if cached != u32::MAX {
+                        cached as usize
+                    } else {
+                        let p = raw_verts[vi];
+                        let id = weld.get_or_insert(exact_position_key(p), || mesh.add_vert(p));
+                        raw_to_welded[vi] = id as u32;
+                        id
+                    };
+                    if face_verts.last().copied() != Some(mapped) {
+                        face_verts.push(mapped);
+                    }
+                }
+                if face_verts.len() >= 3 && face_verts.first() == face_verts.last() {
+                    face_verts.pop();
+                }
+                if face_verts.len() >= 3 {
+                    mesh.add_face_with_tag(face_verts, 0, Some(&imported_tag));
+                }
+            }
+            continue;
         }
         let mut parts = l.split_whitespace();
         let Some(tag) = parts.next() else { continue };
@@ -167,9 +528,10 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
                 Vec3::new(x, y, z)
             };
             raw_verts.push(p);
+            raw_to_welded.push(u32::MAX);
         } else if tag == "f" {
-            if face_count >= MAX_IMPORT_FACES {
-                return Err(format!("OBJ exceeds max face budget ({MAX_IMPORT_FACES})"));
+            if face_count >= max_faces {
+                return Err(format!("OBJ exceeds max face budget ({max_faces})"));
             }
             let mut raw_face: SmallVec<[usize; 4]> = SmallVec::new();
             for tok in parts {
@@ -202,10 +564,15 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
             face_count += 1;
             let mut face_verts: SmallVec<[usize; 4]> = SmallVec::with_capacity(raw_face.len());
             for vi in raw_face {
-                let p = raw_verts[vi];
-                let mapped = *weld
-                    .entry(exact_position_key(p))
-                    .or_insert_with(|| mesh.add_vert(p));
+                let cached = raw_to_welded[vi];
+                let mapped = if cached != u32::MAX {
+                    cached as usize
+                } else {
+                    let p = raw_verts[vi];
+                    let id = weld.get_or_insert(exact_position_key(p), || mesh.add_vert(p));
+                    raw_to_welded[vi] = id as u32;
+                    id
+                };
                 if face_verts.last().copied() != Some(mapped) {
                     face_verts.push(mapped);
                 }
@@ -214,7 +581,7 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
                 face_verts.pop();
             }
             if face_verts.len() >= 3 {
-                mesh.add_face_with_tags(face_verts, 0, None, &imported_tag);
+                mesh.add_face_with_tag(face_verts, 0, Some(&imported_tag));
             }
         }
     }
@@ -225,24 +592,36 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
     Ok(mesh)
 }
 
+#[inline]
 fn obj_line(line: &str) -> &str {
-    line.split('#').next().unwrap_or("").trim_end()
+    let head = match line.as_bytes().iter().position(|&b| b == b'#') {
+        Some(pos) => &line[..pos],
+        None => line,
+    };
+    if head.is_ascii() {
+        head.trim_ascii_end()
+    } else {
+        head.trim_end()
+    }
 }
 
 /// Import a binary or ASCII `.stl` mesh from bytes with automatic vertex welding.
 pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("STL exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
+    let max_bytes = max_import_bytes();
+    let max_faces = max_import_faces();
+    if bytes.len() > max_bytes {
+        return Err(format!("STL exceeds max size ({max_bytes} bytes)"));
     }
+    let imported_tag = Tag::from("imported");
     // Check binary STL exact length match
     if bytes.len() >= 84 {
         let n_tris = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
         // A header count can overflow a 32-bit byte length. Verify the exact
         // binary layout before reporting the face limit or allocating a mesh.
         if n_tris > 0 && 84 + (n_tris as u64) * 50 == bytes.len() as u64 {
-            if n_tris > MAX_IMPORT_FACES {
+            if n_tris > max_faces {
                 return Err(format!(
-                    "STL exceeds max face budget ({MAX_IMPORT_FACES}). Got {n_tris} triangles"
+                    "STL exceeds max face budget ({max_faces}). Got {n_tris} triangles"
                 ));
             }
             // Binary STL fast path (#826): weld directly on canonical f32 bits (12-byte key),
@@ -263,35 +642,33 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                 ((h ^ (h >> 16)) as usize) & CACHE_MASK
             }
 
-            let est_verts = n_tris / 2 + 2;
+            let est_verts = n_tris / 2 + 16;
             let mut mesh = PolyMesh::new();
             mesh.verts.reserve(est_verts);
             mesh.faces.reserve(n_tris);
-            let mut weld: HashMap<[u32; 3], usize> = HashMap::with_capacity(est_verts);
+            let mut weld = PosWeldTable::with_capacity(est_verts);
             let mut cache: Vec<([u32; 3], u32)> = vec![([0, 0, 0], u32::MAX); CACHE_LEN];
-            let imported_tag = [crate::mesh::Tag::from("imported")];
-            for i in 0..n_tris {
-                let base = 84 + i * 50 + 12; // skip normal (12 bytes)
+            for rec in bytes[84..].chunks_exact(50) {
                 let mut tri = [0usize; 3];
                 for (k, slot) in tri.iter_mut().enumerate() {
-                    let off = base + k * 12;
+                    let off = 12 + k * 12;
                     let xf = f32::from_le_bytes([
-                        bytes[off],
-                        bytes[off + 1],
-                        bytes[off + 2],
-                        bytes[off + 3],
+                        rec[off],
+                        rec[off + 1],
+                        rec[off + 2],
+                        rec[off + 3],
                     ]);
                     let yf = f32::from_le_bytes([
-                        bytes[off + 4],
-                        bytes[off + 5],
-                        bytes[off + 6],
-                        bytes[off + 7],
+                        rec[off + 4],
+                        rec[off + 5],
+                        rec[off + 6],
+                        rec[off + 7],
                     ]);
                     let zf = f32::from_le_bytes([
-                        bytes[off + 8],
-                        bytes[off + 9],
-                        bytes[off + 10],
-                        bytes[off + 11],
+                        rec[off + 8],
+                        rec[off + 9],
+                        rec[off + 10],
+                        rec[off + 11],
                     ]);
                     if !xf.is_finite() || !yf.is_finite() || !zf.is_finite() {
                         return Err("STL contains non-finite vertex".into());
@@ -302,15 +679,16 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                     if cached.1 != u32::MAX && cached.0 == key {
                         *slot = cached.1 as usize;
                     } else {
-                        let idx = *weld
-                            .entry(key)
-                            .or_insert_with(|| mesh.add_vert(Vec3::new(xf as f64, yf as f64, zf as f64)));
+                        let idx = weld.get_or_insert(
+                            [key[0] as u64, key[1] as u64, key[2] as u64],
+                            || mesh.add_vert(Vec3::new(xf as f64, yf as f64, zf as f64)),
+                        );
                         cache[ci] = (key, idx as u32);
                         *slot = idx;
                     }
                 }
                 if tri[0] != tri[1] && tri[1] != tri[2] && tri[2] != tri[0] {
-                    mesh.add_face_with_tags(SmallVec::from_slice(&tri), 0, None, &imported_tag);
+                    mesh.add_face_with_tag(SmallVec::from_slice(&tri), 0, Some(&imported_tag));
                 }
             }
             if mesh.faces.is_empty() {
@@ -328,10 +706,10 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     const CACHE_LEN: usize = 4096;
     const CACHE_MASK: usize = CACHE_LEN - 1;
     #[inline]
-    fn hash_f64_key(k: (u64, u64, u64)) -> usize {
-        let h = k.0.wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            ^ k.1.wrapping_mul(0xBF58_476D_1CE4_E5B9)
-            ^ k.2.wrapping_mul(0x94D0_49BB_1331_11EB);
+    fn hash_f64_key(k: [u64; 3]) -> usize {
+        let h = k[0].wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ k[1].wrapping_mul(0xBF58_476D_1CE4_E5B9)
+            ^ k[2].wrapping_mul(0x94D0_49BB_1331_11EB);
         ((h ^ (h >> 32)) as usize) & CACHE_MASK
     }
     #[inline]
@@ -412,11 +790,10 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     }
 
     let mut mesh = PolyMesh::new();
-    let mut weld: HashMap<(u64, u64, u64), usize> = HashMap::new();
-    let mut weld_cache: Vec<((u64, u64, u64), u32)> = vec![((0, 0, 0), u32::MAX); CACHE_LEN];
+    let mut weld = PosWeldTable::with_capacity(64);
+    let mut weld_cache: Vec<([u64; 3], u32)> = vec![([0, 0, 0], u32::MAX); CACHE_LEN];
     // Cache parsed Vec3 by raw coordinate slice `(start, end)` in `bytes`.
     let mut line_cache: Vec<(usize, usize, Vec3)> = vec![(0, 0, Vec3::ZERO); CACHE_LEN];
-    let imported_tag = [crate::mesh::Tag::from("imported")];
     // Defer welding until a complete facet closes. Never borrow vertices
     // from the next facet to complete a truncated triangle.
     let mut facet: Option<SmallVec<[Vec3; 3]>> = None;
@@ -501,8 +878,8 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                 if vertices.len() != 3 {
                     return Err("ASCII STL facet must contain three vertices".into());
                 }
-                if face_count >= MAX_IMPORT_FACES {
-                    return Err(format!("STL exceeds max face budget ({MAX_IMPORT_FACES})"));
+                if face_count >= max_import_faces() {
+                    return Err(format!("STL exceeds max face budget ({})", max_import_faces()));
                 }
                 face_count += 1;
                 let mut tri = [0usize; 3];
@@ -513,13 +890,13 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                     if cached.1 != u32::MAX && cached.0 == key {
                         *slot = cached.1 as usize;
                     } else {
-                        let idx = *weld.entry(key).or_insert_with(|| mesh.add_vert(p));
+                        let idx = weld.get_or_insert(key, || mesh.add_vert(p));
                         weld_cache[ci] = (key, idx as u32);
                         *slot = idx;
                     }
                 }
                 if tri[0] != tri[1] && tri[1] != tri[2] && tri[2] != tri[0] {
-                    mesh.add_face_with_tags(SmallVec::from_slice(&tri), 0, None, &imported_tag);
+                    mesh.add_face_with_tag(SmallVec::from_slice(&tri), 0, Some(&imported_tag));
                 }
                 true
             } else if starts_with_kw(trimmed, b"endloop").is_some() {
@@ -588,8 +965,8 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
             if vertices.len() != 3 {
                 return Err("ASCII STL facet must contain three vertices".into());
             }
-            if face_count >= MAX_IMPORT_FACES {
-                return Err(format!("STL exceeds max face budget ({MAX_IMPORT_FACES})"));
+            if face_count >= max_import_faces() {
+                return Err(format!("STL exceeds max face budget ({})", max_import_faces()));
             }
             face_count += 1;
             let mut tri = [0usize; 3];
@@ -600,13 +977,13 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                 if cached.1 != u32::MAX && cached.0 == key {
                     *slot = cached.1 as usize;
                 } else {
-                    let idx = *weld.entry(key).or_insert_with(|| mesh.add_vert(p));
+                    let idx = weld.get_or_insert(key, || mesh.add_vert(p));
                     weld_cache[ci] = (key, idx as u32);
                     *slot = idx;
                 }
             }
             if tri[0] != tri[1] && tri[1] != tri[2] && tri[2] != tri[0] {
-                mesh.add_face_with_tags(SmallVec::from_slice(&tri), 0, None, &imported_tag);
+                mesh.add_face_with_tag(SmallVec::from_slice(&tri), 0, Some(&imported_tag));
             }
         } else if facet.is_some()
             && (keyword.eq_ignore_ascii_case("solid") || keyword.eq_ignore_ascii_case("endsolid"))
@@ -1533,8 +1910,9 @@ fn read_glb_geometry_with_quads(
     if bytes.len() < 20 {
         return Err("GLB too short".into());
     }
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("GLB exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
+    let max_bytes = max_import_bytes();
+    if bytes.len() > max_bytes {
+        return Err(format!("GLB exceeds max size ({max_bytes} bytes)"));
     }
     let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
     if magic != 0x4654_6C67 {
@@ -1598,15 +1976,16 @@ pub(crate) fn read_gltf_geometry(
     frames: Option<&mut GroupFrames>,
     warnings: &mut GlbImportWarnings,
 ) -> Result<Vec<(String, String, PolyMesh)>, String> {
-    if bytes.len() > MAX_IMPORT_BYTES.saturating_mul(2) {
+    let max_bytes = max_import_bytes();
+    if bytes.len() > max_bytes.saturating_mul(2) {
         return Err(format!(
             "glTF JSON exceeds max size ({} bytes)",
-            MAX_IMPORT_BYTES.saturating_mul(2)
+            max_bytes.saturating_mul(2)
         ));
     }
     let gltf: Value = serde_json::from_slice(bytes).map_err(|e| format!("glTF JSON parse: {e}"))?;
     let mut owned_buffers: Vec<Vec<u8>> = Vec::new();
-    let mut remaining = MAX_IMPORT_BYTES;
+    let mut remaining = max_bytes;
     if let Some(buf_arr) = gltf.get("buffers").and_then(Value::as_array) {
         for (i, buf) in buf_arr.iter().enumerate() {
             let uri = buf
@@ -1623,7 +2002,7 @@ pub(crate) fn read_gltf_geometry(
     let sources = GltfSources {
         buffers: &refs,
         base_dir,
-        image_budget: total_bufs.max(bytes.len()).min(MAX_IMPORT_BYTES),
+        image_budget: total_bufs.max(bytes.len()).min(max_bytes),
         restore_quads: true,
     };
     read_gltf_document(
@@ -1707,7 +2086,7 @@ fn read_gltf_document(
     let mut ancestors: Vec<(&str, Option<usize>)> = Vec::new();
     // Indexed by the same parent links as ancestors, allocated only on opt-in.
     let mut frame_paths: Vec<String> = Vec::new();
-    let mut path_budget = MAX_IMPORT_BYTES;
+    let mut path_budget = max_import_bytes();
     let active_scene_idx = gltf.get("scene").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
     let active_scene = gltf
         .get("scenes")
@@ -1857,7 +2236,8 @@ fn read_gltf_document(
     }
 
     let mut out = PolyMesh::new();
-    let mut weld: HashMap<(i64, i64, i64), usize> = HashMap::new();
+    let mut weld = PosWeldTable::with_capacity(64);
+    let imported_tag = Tag::from("imported");
     let mut weld_quant: Option<f64> = None;
     let mut mat_map: HashMap<usize, (u16, UvTransform)> = HashMap::new();
     let mut images = ImageCache {
@@ -1960,59 +2340,76 @@ fn read_gltf_document(
             {
                 return Err("GLB POSITION buffer slice out of bounds".into());
             }
-            if pos_count > MAX_IMPORT_FACES * 3 {
+            let max_faces = max_import_faces();
+            let max_verts = max_faces.saturating_mul(3);
+            if pos_count > max_verts {
                 return Err(format!(
-                    "GLB POSITION vertex count ({pos_count}) exceeds budget"
+                    "GLB POSITION vertex count ({pos_count}) exceeds vertex budget ({max_verts}, derived from max face budget {max_faces}; raise with --max-faces or SCULTA_MAX_FACES)"
                 ));
             }
 
             if separate_parts {
                 vertex_count += pos_count;
-                if vertex_count > MAX_IMPORT_FACES * 3 {
-                    return Err("GLB scene exceeds total position budget".into());
+                if vertex_count > max_verts {
+                    return Err(format!(
+                        "GLB scene exceeds total position budget ({max_verts} vertices from max face budget {max_faces}; raise with --max-faces or SCULTA_MAX_FACES)"
+                    ));
                 }
             }
 
             let mut world_pts: Vec<Vec3> = Vec::with_capacity(pos_count);
             let mut prim_bb = Aabb::empty();
-            for i in 0..pos_count {
-                let p_off = pos_off + i * pos_stride;
-                let [x, y, z] = [0, 1, 2].map(|k| {
-                    let raw = &pos_bin[p_off + k * pos_comp..];
-                    // Normalized integers decode per the glTF 2.0 accessor rules.
-                    let (value, max) = match pos_ctype {
-                        5120 => (f64::from(raw[0] as i8), 127.0),
-                        5121 => (f64::from(raw[0]), 255.0),
-                        5122 => (f64::from(i16::from_le_bytes([raw[0], raw[1]])), 32767.0),
-                        5123 => (f64::from(u16::from_le_bytes([raw[0], raw[1]])), 65535.0),
-                        _ => {
-                            return f64::from(f32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]))
-                        }
-                    };
-                    if pos_normalized {
-                        (value / max).max(-1.0)
-                    } else {
-                        value
+            if pos_ctype == 5126 {
+                for i in 0..pos_count {
+                    let p_off = pos_off + i * pos_stride;
+                    let raw = &pos_bin[p_off..p_off + 12];
+                    let x = f64::from(f32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]));
+                    let y = f64::from(f32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]));
+                    let z = f64::from(f32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]));
+                    if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+                        return Err("GLB contains non-finite vertex".into());
                     }
-                });
-                if !x.is_finite() || !y.is_finite() || !z.is_finite() {
-                    return Err("GLB contains non-finite vertex".into());
+                    let wp_raw = mat4_transform_pt(&world_m, Vec3::new(x, y, z));
+                    let wp = if convert_yup {
+                        Vec3::new(wp_raw.x, -wp_raw.z, wp_raw.y)
+                    } else {
+                        wp_raw
+                    };
+                    prim_bb.include(wp);
+                    world_pts.push(wp);
                 }
-                let wp_raw = mat4_transform_pt(&world_m, Vec3::new(x, y, z));
-                let wp = if convert_yup {
-                    Vec3::new(wp_raw.x, -wp_raw.z, wp_raw.y)
-                } else {
-                    wp_raw
-                };
-                prim_bb.include(wp);
-                world_pts.push(wp);
+            } else {
+                for i in 0..pos_count {
+                    let p_off = pos_off + i * pos_stride;
+                    let [x, y, z] = [0, 1, 2].map(|k| {
+                        let raw = &pos_bin[p_off + k * pos_comp..];
+                        // Normalized integers decode per the glTF 2.0 accessor rules.
+                        let (value, max) = match pos_ctype {
+                            5120 => (f64::from(raw[0] as i8), 127.0),
+                            5121 => (f64::from(raw[0]), 255.0),
+                            5122 => (f64::from(i16::from_le_bytes([raw[0], raw[1]])), 32767.0),
+                            _ => (f64::from(u16::from_le_bytes([raw[0], raw[1]])), 65535.0),
+                        };
+                        if pos_normalized { (value / max).max(-1.0) } else { value }
+                    });
+                    if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+                        return Err("GLB contains non-finite vertex".into());
+                    }
+                    let wp_raw = mat4_transform_pt(&world_m, Vec3::new(x, y, z));
+                    let wp = if convert_yup {
+                        Vec3::new(wp_raw.x, -wp_raw.z, wp_raw.y)
+                    } else {
+                        wp_raw
+                    };
+                    prim_bb.include(wp);
+                    world_pts.push(wp);
+                }
             }
             let quant = *weld_quant.get_or_insert_with(|| weld_quant_from_aabb(&prim_bb));
+            out.verts.reserve(pos_count / 2);
             let mut local_v: Vec<usize> = Vec::with_capacity(pos_count);
             for wp in world_pts {
-                let vi = *weld
-                    .entry(weld_key_q(wp, quant))
-                    .or_insert_with(|| out.add_vert(wp));
+                let vi = weld.get_or_insert(weld_key_q(wp, quant), || out.add_vert(wp));
                 local_v.push(vi);
             }
 
@@ -2323,27 +2720,41 @@ fn read_gltf_document(
                 if iend.is_none_or(|end| end > idx_bin.len()) {
                     return Err("GLB indices buffer out of bounds".into());
                 }
-                if count > MAX_IMPORT_FACES * 3 + 3 {
-                    return Err(format!("GLB exceeds max face budget ({MAX_IMPORT_FACES})"));
+                if count > max_faces.saturating_mul(3).saturating_add(3) {
+                    return Err(format!("GLB exceeds max face budget ({max_faces})"));
                 }
                 let mut v = Vec::with_capacity(count);
-                for i in 0..count {
-                    let o = ioff + i * elem_sz;
-                    let ix = match ctype {
-                        5121 => idx_bin[o] as usize,
-                        5123 => u16::from_le_bytes([idx_bin[o], idx_bin[o + 1]]) as usize,
-                        5125 => u32::from_le_bytes([
-                            idx_bin[o],
-                            idx_bin[o + 1],
-                            idx_bin[o + 2],
-                            idx_bin[o + 3],
-                        ]) as usize,
-                        _ => 0,
-                    };
-                    if ix >= local_v.len() {
-                        return Err("GLB index exceeds POSITION count".into());
+                let lv_len = local_v.len();
+                let raw_idx = &idx_bin[ioff..ioff + count * elem_sz];
+                match ctype {
+                    5121 => {
+                        for &b in raw_idx {
+                            let ix = b as usize;
+                            if ix >= lv_len {
+                                return Err("GLB index exceeds POSITION count".into());
+                            }
+                            v.push(ix);
+                        }
                     }
-                    v.push(ix);
+                    5123 => {
+                        for c in raw_idx.chunks_exact(2) {
+                            let ix = u16::from_le_bytes([c[0], c[1]]) as usize;
+                            if ix >= lv_len {
+                                return Err("GLB index exceeds POSITION count".into());
+                            }
+                            v.push(ix);
+                        }
+                    }
+                    5125 => {
+                        for c in raw_idx.chunks_exact(4) {
+                            let ix = u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as usize;
+                            if ix >= lv_len {
+                                return Err("GLB index exceeds POSITION count".into());
+                            }
+                            v.push(ix);
+                        }
+                    }
+                    _ => {}
                 }
                 v
             } else {
@@ -2357,6 +2768,7 @@ fn read_gltf_document(
             } else {
                 local_indices.len() / 3
             };
+            out.faces.reserve(num_raw_tris);
             let prim_extras = prim.get("extras");
             let mut tri_surfs: Vec<Option<crate::analytic::SurfaceRef>> = Vec::new();
             if mode == 4 && !parsed_surfs.is_empty() {
@@ -2465,11 +2877,10 @@ fn read_gltf_document(
                 }
             }
 
-            let imported_tag = [crate::mesh::Tag::from("imported")];
             if quad_partner.is_empty() {
                 for (i, tri_local) in local_indices.windows(3).step_by(stride).enumerate() {
-                    if face_count >= MAX_IMPORT_FACES {
-                        return Err(format!("GLB exceeds max face budget ({MAX_IMPORT_FACES})"));
+                    if face_count >= max_faces {
+                        return Err(format!("GLB exceeds max face budget ({max_faces})"));
                     }
                     let tri = [
                         local_v[tri_local[0]],
@@ -2489,11 +2900,10 @@ fn read_gltf_document(
                             )
                         };
                         face_count += 1;
-                        let fi = out.add_face_with_tags(
+                        let fi = out.add_face_with_tag(
                             SmallVec::from_slice(&ordered),
                             0,
-                            None,
-                            &imported_tag,
+                            Some(&imported_tag),
                         );
                         if let Some(slot) = mat_slot {
                             out.faces[fi].mat_id = slot;
@@ -2545,8 +2955,8 @@ fn read_gltf_document(
                     let Some((t0, c0)) = raw_tris[ti] else {
                         continue;
                     };
-                    if face_count >= MAX_IMPORT_FACES {
-                        return Err(format!("GLB exceeds max face budget ({MAX_IMPORT_FACES})"));
+                    if face_count >= max_faces {
+                        return Err(format!("GLB exceeds max face budget ({max_faces})"));
                     }
                     let s0 = tri_surfs.get(ti).copied().flatten();
                     let partner = quad_partner[ti];
@@ -2564,11 +2974,10 @@ fn read_gltf_document(
                                 ) {
                                     consumed[partner] = true;
                                     face_count += 1;
-                                    let fi = out.add_face_with_tags(
+                                    let fi = out.add_face_with_tag(
                                         SmallVec::from_slice(&qv),
                                         0,
-                                        None,
-                                        &imported_tag,
+                                        Some(&imported_tag),
                                     );
                                     if let Some(slot) = mat_slot {
                                         out.faces[fi].mat_id = slot;
@@ -2592,11 +3001,10 @@ fn read_gltf_document(
                         }
                     }
                     face_count += 1;
-                    let fi = out.add_face_with_tags(
+                    let fi = out.add_face_with_tag(
                         SmallVec::from_slice(&t0),
                         0,
-                        None,
-                        &imported_tag,
+                        Some(&imported_tag),
                     );
                     if let Some(slot) = mat_slot {
                         out.faces[fi].mat_id = slot;
@@ -2692,7 +3100,7 @@ pub(crate) fn read_glb_file(path: &Path) -> Result<Vec<u8>, String> {
     use std::io::Read;
     let file = std::fs::File::open(path).map_err(|e| format!("read {}: {e}", path.display()))?;
     let mut bytes = Vec::new();
-    file.take(MAX_IMPORT_BYTES as u64 + 1)
+    file.take(max_import_bytes() as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| format!("read {}: {e}", path.display()))?;
     Ok(bytes)
@@ -2908,4 +3316,73 @@ pub fn import_mesh_with_opts(path: &Path, yup: Option<bool>) -> Result<PolyMesh,
 /// Import mesh file from disk by any supported format extension.
 pub fn import_mesh(path: &Path) -> Result<PolyMesh, String> {
     import_mesh_with_opts(path, None)
+}
+
+#[cfg(test)]
+mod p24_import_tests {
+    use super::*;
+    use crate::export::{write_glb_bytes, write_obj_bytes, write_stl_binary_bytes};
+    use crate::invariants::MeshInvariants;
+    use crate::primitives::make_box;
+
+    #[test]
+    fn pos_weld_table_growth_clear_and_neg_zero() {
+        let mut tbl = PosWeldTable::with_capacity(8);
+        let mut next_id = 0usize;
+        for i in 0..256 {
+            let p = Vec3::new(i as f64, (i * 3) as f64 * 0.25, -(i as f64) * 0.5);
+            let id = tbl.get_or_insert(exact_position_key(p), || {
+                let id = next_id;
+                next_id += 1;
+                id
+            });
+            assert_eq!(id, i);
+        }
+        // Negative zero must weld identically to positive zero.
+        let id_neg0 = tbl.get_or_insert(exact_position_key(Vec3::new(-0.0, -0.0, -0.0)), || 9999);
+        assert_eq!(id_neg0, 0);
+        // Clear reuses backing buffers cleanly.
+        tbl.clear();
+        let id_after = tbl.get_or_insert(exact_position_key(Vec3::new(1.0, 2.0, 3.0)), || 42);
+        assert_eq!(id_after, 42);
+        assert_eq!(parse_obj_index("123", "123/1/2").unwrap(), 123);
+        assert_eq!(parse_obj_index("-4", "-4").unwrap(), -4);
+        assert!(parse_obj_index("abc", "abc").is_err());
+    }
+
+    #[test]
+    fn outward_winding_check_flips_closed_inverted_and_preserves_open_shell() {
+        // Outward closed box: stays positive.
+        let mut ok_box = make_box(2.0, 2.0, 2.0, 1);
+        ensure_outward_winding_if_closed(&mut ok_box);
+        assert!(MeshInvariants::compute(&ok_box).signed_volume > 7.9);
+
+        // Inverted closed box: must flip back to positive volume.
+        let mut inv_box = make_box(2.0, 2.0, 2.0, 1);
+        inv_box.flip_winding();
+        assert!(MeshInvariants::compute(&inv_box).signed_volume < -7.9);
+        ensure_outward_winding_if_closed(&mut inv_box);
+        assert!(MeshInvariants::compute(&inv_box).signed_volume > 7.9);
+
+        // Open inverted shell (missing top face): has boundary edges, so must NOT flip.
+        let mut open_inv = make_box(2.0, 2.0, 2.0, 1);
+        open_inv.flip_winding();
+        open_inv.faces.pop();
+        let vol_before = MeshInvariants::compute(&open_inv).signed_volume;
+        assert!(vol_before < 0.0);
+        ensure_outward_winding_if_closed(&mut open_inv);
+        assert_eq!(MeshInvariants::compute(&open_inv).signed_volume, vol_before);
+
+        // Round-trip inverted closed solid through OBJ, STL, and GLB importers.
+        let mut src = make_box(1.5, 2.0, 0.8, 1);
+        src.flip_winding();
+        for imported in [
+            read_obj_bytes(&write_obj_bytes(&src).unwrap()).unwrap(),
+            read_stl_bytes(&write_stl_binary_bytes(&src).unwrap()).unwrap(),
+            read_glb_bytes(&write_glb_bytes(&src, true).unwrap()).unwrap(),
+        ] {
+            let inv = MeshInvariants::compute(&imported);
+            assert!(inv.watertight && inv.signed_volume > 2.3);
+        }
+    }
 }

@@ -4,10 +4,11 @@
 //!   1. `eval`    — Execute transactional Sculta-Pipe code; returns compact state & spatial diff
 //!   2. `inspect` — Return scene invariants/tags or a domain topic spec without mutating state
 //!   3. `tx`      — Copy-on-write snapshot control (`checkpoint`, `rollback`, `undo`, `reset`)
-//!   4. `export`  — Export `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.blend` (via Blender bridge), or 4-view `.png`
+//!   4. `export`  — Export `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.blend` (via Blender bridge), or inline previews
 
 use sculta_core::invariants::DisplayVolume;
-use sculta_core::{Scene, SceneError};
+use sculta_core::render::{preview_size, render_view_bytes, PreviewFormat};
+use sculta_core::Scene;
 use sculta_lang::{eval_script, spec_topic, Dialect, SPEC_PIPE};
 use serde_json::{json, Value};
 use std::fs::OpenOptions;
@@ -43,18 +44,23 @@ struct ExportOptions<'a> {
     inline: bool,
 }
 
+struct InlineImage {
+    format: PreviewFormat,
+    bytes: Vec<u8>,
+}
+
 struct ToolCallResult {
     is_error: bool,
     text: String,
-    png_blocks: Vec<Vec<u8>>,
+    images: Vec<InlineImage>,
 }
 
 impl ToolCallResult {
-    fn ok_with_pngs(text: impl Into<String>, png_blocks: Vec<Vec<u8>>) -> Self {
+    fn ok_with_images(text: impl Into<String>, images: Vec<InlineImage>) -> Self {
         Self {
             is_error: false,
             text: text.into(),
-            png_blocks,
+            images,
         }
     }
 
@@ -62,7 +68,7 @@ impl ToolCallResult {
         Self {
             is_error: true,
             text: text.into(),
-            png_blocks: Vec::new(),
+            images: Vec::new(),
         }
     }
 }
@@ -91,18 +97,167 @@ fn base64_encode(input: &[u8]) -> String {
     out
 }
 
+const SPEC_RESOURCE_TOPICS: &[(&str, &str)] = &[
+    ("deform", "Deform, solidify, noise displacement, and smooth SDF booleans"),
+    ("curves", "2D sketches, 2D booleans, bezier/NURBS paths, and sweeps"),
+    ("uv", "Smooth normals, MikkTSpace/radial tangents, LSCM UVs, and vcolor"),
+    ("normals", "Smooth normals, tangents, UVs, and vertex color baking"),
+    ("remesh", "Voxel remesh, topology repair, plane bisect, and asset load"),
+    ("scene", "Multi-part hierarchy, assertions, lint intents, and instancing"),
+];
+
+fn prompts_list() -> Value {
+    json!([
+        {
+            "name": "print-ready-part",
+            "description": "Design and verify a watertight 3D-printable part in mm with wall-thickness, lint, and .3mf/.png output.",
+            "arguments": [
+                { "name": "part", "description": "Optional part description or name", "required": false }
+            ]
+        },
+        {
+            "name": "visual-review",
+            "description": "Inspect geometry invariants/features and render multi-angle quad, iso, and cutaway section previews.",
+            "arguments": [
+                { "name": "part", "description": "Optional target part name", "required": false }
+            ]
+        },
+        {
+            "name": "assembly-check",
+            "description": "Verify a multi-part assembly with clearance/grounded/connected assertions, full lint, and scene export.",
+            "arguments": [
+                { "name": "parts", "description": "Optional comma-separated part names", "required": false }
+            ]
+        }
+    ])
+}
+
+fn prompt_get(name: &str, args: &Value) -> Result<Value, String> {
+    let target = |key: &str, fallback: &str| -> String {
+        args.get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(fallback)
+            .to_string()
+    };
+    match name {
+        "print-ready-part" => {
+            let part = target("part", "the target part");
+            Ok(json!({
+                "description": "Build and verify a 3D-printable part in millimetres",
+                "messages": [{
+                    "role": "user",
+                    "content": {
+                        "type": "text",
+                        "text": format!(
+                            "Design {part} in Sculta-Pipe using units(\"mm\"). Enforce strict=true, verify WT=ok NM=0 B=0 and wall thickness via inspect(part=..., lint=true), and export both a studio preview PNG and a .3mf file in one eval(out=[...]) call."
+                        )
+                    }
+                }]
+            }))
+        }
+        "visual-review" => {
+            let part = target("part", "the current scene");
+            Ok(json!({
+                "description": "Render diagnostic views and inspect invariants/features",
+                "messages": [{
+                    "role": "user",
+                    "content": {
+                        "type": "text",
+                        "text": format!(
+                            "Inspect {part} with inspect(lint=true), render a quad shaded preview and a section cutaway (mode=\"section\") via export(paths=[...]), and verify dimensions, features, and visual symmetry before final export."
+                        )
+                    }
+                }]
+            }))
+        }
+        "assembly-check" => {
+            let parts = target("parts", "all named parts");
+            Ok(json!({
+                "description": "Audit multi-part assembly contacts, clearances, and scene export",
+                "messages": [{
+                    "role": "user",
+                    "content": {
+                        "type": "text",
+                        "text": format!(
+                            "Verify {parts} as a multi-part assembly: check grounded(), connected(), and clearance() assertions, run inspect(lint=true) to confirm zero unintended PART_INTERSECTION or GRAZING_GAP findings, and export/render with scene=true."
+                        )
+                    }
+                }]
+            }))
+        }
+        _ => Err(format!(
+            "unknown prompt '{name}' (valid: print-ready-part, visual-review, assembly-check)"
+        )),
+    }
+}
+
+fn resources_list() -> Value {
+    let mut items = vec![json!({
+        "uri": "sculta://spec",
+        "name": "Sculta-Pipe compact specification",
+        "description": "Compact zero-shot Sculta-Pipe language reference",
+        "mimeType": "text/plain"
+    })];
+    for &(topic, desc) in SPEC_RESOURCE_TOPICS {
+        items.push(json!({
+            "uri": format!("sculta://spec/{topic}"),
+            "name": format!("Sculta-Pipe topic: {topic}"),
+            "description": desc,
+            "mimeType": "text/plain"
+        }));
+    }
+    Value::Array(items)
+}
+
+fn resource_read(uri: &str) -> Result<Value, String> {
+    if uri == "sculta://spec" {
+        return Ok(json!({
+            "contents": [{
+                "uri": uri,
+                "mimeType": "text/plain",
+                "text": SPEC_PIPE
+            }]
+        }));
+    }
+    if let Some(topic) = uri.strip_prefix("sculta://spec/") {
+        if SPEC_RESOURCE_TOPICS.iter().any(|&(t, _)| t == topic) {
+            let text = spec_topic(topic)?;
+            return Ok(json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "text/plain",
+                    "text": text
+                }]
+            }));
+        }
+    }
+    let mut valid: Vec<String> = vec!["sculta://spec".into()];
+    valid.extend(
+        SPEC_RESOURCE_TOPICS
+            .iter()
+            .map(|&(t, _)| format!("sculta://spec/{t}")),
+    );
+    Err(format!(
+        "unknown resource URI '{uri}' (valid: {})",
+        valid.join(", ")
+    ))
+}
+
 fn tools_schema() -> Value {
+    let previews = if PreviewFormat::JPEG_ENABLED { ".png/.jpg/.jpeg" } else { ".png" };
     json!([
         {
             "name": "eval",
-            "description": format!("Run Sculta-Pipe (strict=true auto-rolls back; auto-lints; out[] exports; inline=false skips PNG embed).\n{SPEC_PIPE}"),
+            "description": format!("Run Sculta-Pipe (strict=true auto-rolls back; auto-lints; out[] exports; inline=false skips {previews} embed).\n{SPEC_PIPE}"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "code": { "type": "string" },
                     "inline": { "type": "boolean" },
                     "mode": { "type": "string", "enum": ["shaded", "section", "wire", "scale"] },
-                    "out": { "type": "array", "items": { "type": "string" }, "description": "Export/render paths." },
+                    "out": { "type": "array", "items": { "type": "string" }, "description": format!("Export/render paths ({previews} return inline).") },
                     "part": { "type": "string" },
                     "scene": { "type": "boolean", "description": "All parts." },
                     "size": { "type": "integer" },
@@ -142,7 +297,7 @@ fn tools_schema() -> Value {
         },
         {
             "name": "export",
-            "description": "Export .glb/.step/.3mf/.stl/.obj/.svg/.blend/.png (inline=false skips PNG embed).",
+            "description": format!("Export .glb/.step/.3mf/.stl/.obj/.svg/.blend/{previews} (inline=false skips image embed)."),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -151,9 +306,9 @@ fn tools_schema() -> Value {
                     "path": { "type": "string" },
                     "paths": { "type": "array", "items": { "type": "string" } },
                     "scene": { "type": "boolean", "description": "All parts." },
-                    "size": { "type": "integer", "description": "PNG px." },
-                    "view": { "type": "string", "description": "quad|front|back|right|left|top|iso" },
-                    "mode": { "type": "string", "enum": ["shaded", "section", "wire", "scale"] }
+                    "mode": { "type": "string", "enum": ["shaded", "section", "wire", "scale"] },
+                    "size": { "type": "integer", "description": "Preview px." },
+                    "view": { "type": "string", "description": "quad|front|back|right|left|top|iso" }
                 }
             }
         }
@@ -256,13 +411,20 @@ fn export_options<'a>(args: &'a Value, paths: &[String]) -> Result<ExportOptions
     if !paths.is_empty() && part.is_some() && is_scene {
         return Err("ERR: Choose 'part' or 'scene=true' for export, not both".into());
     }
-    // JSON numbers like 256.0 are integers too. Only PNG output uses the u32 size.
+    // JSON numbers like 256.0 are integers too. Only preview output uses the u32 size.
     let size = opt_arg(args, "size", "an integer", |v| v.as_f64().filter(|n| n.fract() == 0.0))?
         .unwrap_or(512.0);
     let view = opt_arg(args, "view", "a string", Value::as_str)?.unwrap_or("quad").trim();
     let mode_raw = opt_arg(args, "mode", "a string", Value::as_str)?.unwrap_or("shaded").trim();
     let mode = sculta_core::RenderMode::parse(mode_raw).map_err(|e| format!("ERR: {e}"))?;
-    if paths.iter().any(|p| Path::new(p).extension().is_some_and(|e| e.eq_ignore_ascii_case("png"))) {
+    if !PreviewFormat::JPEG_ENABLED && paths.iter().any(|p| {
+        Path::new(p).extension().is_some_and(|e| {
+            e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg")
+        })
+    }) {
+        return Err("ERR: JPEG previews require a native build with --features jpeg".into());
+    }
+    if paths.iter().any(|p| PreviewFormat::from_path(Path::new(p)).is_some()) {
         if !(0.0..=u32::MAX as f64).contains(&size) {
             return Err(format!("ERR: 'size' must be a non-negative 32-bit integer, got {size}"));
         }
@@ -292,7 +454,7 @@ fn export_single_path(
     size: usize,
     view: &str,
     mode: sculta_core::RenderMode,
-) -> Result<(String, Option<Vec<u8>>), String> {
+) -> Result<(String, Option<InlineImage>), String> {
     let path = PathBuf::from(p);
     if let Some(parent) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|e| format!("ERR: {e}"))?;
@@ -303,31 +465,44 @@ fn export_single_path(
         .map(|s| s.to_lowercase())
         .unwrap_or_default();
 
-    if is_scene {
-        if ext == "png" {
-            let t0 = Instant::now();
-            let bytes = scene
-                .render_preview_scene_view_bytes_with_mode(size, view, mode)
-                .and_then(|bytes| {
-                    std::fs::write(&path, &bytes)
-                        .map(|()| bytes)
-                        .map_err(|e| SceneError::OpFailed(e.to_string()))
-                })
-                .map_err(|e| format!("ERR: {e}"))?;
-            scene.mark_rendered();
-            let (w, h) = png_dimensions(&bytes).unwrap_or((size as u32, size as u32));
-            let mode_tag = if mode == sculta_core::RenderMode::Shaded {
-                String::new()
+    if let Some(format) = PreviewFormat::from_path(&path) {
+        let t0 = Instant::now();
+        let opts = sculta_core::render::PreviewOptions {
+            mode,
+            unit_label: Some(scene.unit.symbol()),
+            ..Default::default()
+        };
+        let bytes = if is_scene {
+            scene
+                .render_scene_preview(size, view, opts, format)
+                .map_err(|e| format!("ERR: {e}"))?
+        } else {
+            let mesh = scene.mesh_view(part).map_err(|e| format!("ERR: {e}"))?;
+            if format == PreviewFormat::Png {
+                sculta_core::render::render_view_png_with_options(&mesh, size, view, opts)
+                    .map_err(|e| format!("ERR: {e}"))?
             } else {
-                format!(" [{}]", mode.as_str())
-            };
-            let msg = format!(
-                "OK rendered {w}x{h} scene {view}{mode_tag} preview '{p}' (parts={}) [{:.2}ms]",
-                scene.part_names().len(),
-                t0.elapsed().as_secs_f64() * 1000.0
-            );
-            Ok((msg, Some(bytes)))
-        } else if ext == "svg" {
+                render_view_bytes(&mesh, size, view, format).map_err(|e| format!("ERR: {e}"))?
+            }
+        };
+        std::fs::write(&path, &bytes).map_err(|e| format!("ERR: {e}"))?;
+        scene.mark_rendered();
+        let side = preview_size(size);
+        let scope = if is_scene { "scene " } else { "" };
+        let mode_tag = if mode == sculta_core::RenderMode::Shaded {
+            String::new()
+        } else {
+            format!(" [{}]", mode.as_str())
+        };
+        let parts = if is_scene { format!(" (parts={})", scene.part_names().len()) } else { String::new() };
+        let msg = format!(
+            "OK rendered {side}x{side} {scope}{view}{mode_tag} preview '{p}'{parts} [{:.2}ms]",
+            t0.elapsed().as_secs_f64() * 1000.0
+        );
+        return Ok((msg, Some(InlineImage { format, bytes })));
+    }
+    if is_scene {
+        if ext == "svg" {
             let t0 = Instant::now();
             scene
                 .export_blueprint_svg_scene(&path)
@@ -350,28 +525,6 @@ fn export_single_path(
             );
             Ok((msg, None))
         }
-    } else if ext == "png" {
-        let t0 = Instant::now();
-        let bytes = scene
-            .render_preview_view_bytes_with_mode(part, size, view, mode)
-            .and_then(|bytes| {
-                std::fs::write(&path, &bytes)
-                    .map(|()| bytes)
-                    .map_err(|e| SceneError::OpFailed(e.to_string()))
-            })
-            .map_err(|e| format!("ERR: {e}"))?;
-        scene.mark_rendered();
-        let (w, h) = png_dimensions(&bytes).unwrap_or((size as u32, size as u32));
-        let mode_tag = if mode == sculta_core::RenderMode::Shaded {
-            String::new()
-        } else {
-            format!(" [{}]", mode.as_str())
-        };
-        let msg = format!(
-            "OK rendered {w}x{h} {view}{mode_tag} preview '{p}' [{:.2}ms]",
-            t0.elapsed().as_secs_f64() * 1000.0
-        );
-        Ok((msg, Some(bytes)))
     } else if ext == "svg" {
         let t0 = Instant::now();
         scene
@@ -446,28 +599,28 @@ fn consumed_helper_export_note(scene: &Scene, is_scene: bool) -> Option<String> 
 
 struct ToolOk {
     text: String,
-    png_blocks: Vec<Vec<u8>>,
+    images: Vec<InlineImage>,
 }
 
 impl ToolOk {
     fn text(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
-            png_blocks: Vec::new(),
+            images: Vec::new(),
         }
     }
 
-    fn with_pngs(text: impl Into<String>, png_blocks: Vec<Vec<u8>>) -> Self {
+    fn with_images(text: impl Into<String>, images: Vec<InlineImage>) -> Self {
         Self {
             text: text.into(),
-            png_blocks,
+            images,
         }
     }
 }
 
 fn handle_tool_call(scene: &mut Scene, name: &str, args: &Value) -> ToolCallResult {
     match handle_tool_call_result(scene, name, args) {
-        Ok(ok) => ToolCallResult::ok_with_pngs(ok.text, ok.png_blocks),
+        Ok(ok) => ToolCallResult::ok_with_images(ok.text, ok.images),
         Err(msg) => ToolCallResult::err(msg),
     }
 }
@@ -480,14 +633,14 @@ fn export_paths(
 ) -> Result<ToolOk, String> {
     let after_eval = !lines.is_empty();
     let ExportOptions { part, is_scene, size, view, mode, inline } = options;
-    let mut pngs = Vec::new();
+    let mut images = Vec::new();
     for p in paths {
         match export_single_path(scene, p, part, is_scene, size, view, mode) {
-            Ok((msg, maybe_png)) => {
+            Ok((msg, maybe_image)) => {
                 lines.push(msg);
                 if inline {
-                    if let Some(bytes) = maybe_png {
-                        pngs.push(bytes);
+                    if let Some(image) = maybe_image {
+                        images.push(image);
                     }
                 }
             }
@@ -509,7 +662,7 @@ fn export_paths(
     if let Some(note) = consumed_helper_export_note(scene, is_scene) {
         lines.push(note);
     }
-    Ok(ToolOk::with_pngs(lines.join("\n"), pngs))
+    Ok(ToolOk::with_images(lines.join("\n"), images))
 }
 
 /// The argument names of each tool, as in `tools_schema()` (a test keeps the two equal).
@@ -622,7 +775,7 @@ fn handle_tool_call_result(scene: &mut Scene, name: &str, args: &Value) -> Resul
                     // A fresh scene keeps the --root limit on load()/import().
                     let roots = scene.fs_import_roots().to_vec();
                     let allow = scene.allow_fs_import;
-                    *scene = Scene::new();
+                    *scene = scene.fresh_with_same_cache();
                     scene.set_fs_import_roots(roots);
                     scene.allow_fs_import = allow;
                     "OK scene reset".into()
@@ -650,12 +803,12 @@ fn handle_tool_call_result(scene: &mut Scene, name: &str, args: &Value) -> Resul
 fn tool_call_content(res: ToolCallResult) -> (Vec<Value>, bool) {
     let mut content = vec![json!({ "type": "text", "text": res.text })];
     if !res.is_error {
-        for bytes in res.png_blocks {
+        for InlineImage { format, bytes } in res.images {
             if !bytes.is_empty() {
                 content.push(json!({
                     "type": "image",
                     "data": base64_encode(&bytes),
-                    "mimeType": "image/png"
+                    "mimeType": format.mime_type()
                 }));
             }
         }
@@ -716,10 +869,10 @@ fn append_journal_record(log_path: &Path, rec: &JournalEntry<'_>) -> io::Result<
         (0, Vec::new())
     } else {
         let mut bytes = 0usize;
-        let mut dims = Vec::with_capacity(rec.res.png_blocks.len());
-        for png in &rec.res.png_blocks {
-            bytes += png.len();
-            let (w, h) = png_dimensions(png).unwrap_or((512, 512));
+        let mut dims = Vec::with_capacity(rec.res.images.len());
+        for img in &rec.res.images {
+            bytes += img.bytes.len();
+            let (w, h) = png_dimensions(&img.bytes).unwrap_or((512, 512));
             dims.push([w, h]);
         }
         (bytes, dims)
@@ -732,7 +885,7 @@ fn append_journal_record(log_path: &Path, rec: &JournalEntry<'_>) -> io::Result<
         "ok": !rec.res.is_error,
         "stale_render": rec.scene.is_stale_since_render(),
         "stale_export": rec.scene.is_stale_since_export(),
-        "images": if rec.res.is_error { 0 } else { rec.res.png_blocks.len() },
+        "images": if rec.res.is_error { 0 } else { rec.res.images.len() },
         "args": rec.args,
         "summary": summary,
         "text": rec.res.text,
@@ -824,7 +977,57 @@ fn start_inside_roots(roots: &[PathBuf], log_path: &mut Option<PathBuf>) -> Resu
     std::env::set_current_dir(first).map_err(|e| format!("cannot enter --root '{}': {e}", first.display()))
 }
 
+/// Meshes kept from earlier operations of the session.
+const OP_CACHE_BYTES: usize = 32 << 20;
+
+fn apply_mcp_limit_args() -> Result<(), String> {
+    sculta_core::import::apply_env_import_limits();
+    let mut it = std::env::args().skip(1);
+    while let Some(arg) = it.next() {
+        if let Some(raw) = arg.strip_prefix("--max-faces=") {
+            let n = raw
+                .parse::<usize>()
+                .ok()
+                .filter(|&v| v > 0)
+                .ok_or_else(|| format!("--max-faces must be a positive integer (got '{raw}')"))?;
+            sculta_core::import::set_import_limits(None, Some(n));
+        } else if arg == "--max-faces" {
+            let raw = it
+                .next()
+                .ok_or_else(|| "--max-faces requires a positive integer".to_string())?;
+            let n = raw
+                .parse::<usize>()
+                .ok()
+                .filter(|&v| v > 0)
+                .ok_or_else(|| format!("--max-faces must be a positive integer (got '{raw}')"))?;
+            sculta_core::import::set_import_limits(None, Some(n));
+        } else if let Some(raw) = arg.strip_prefix("--max-import-bytes=") {
+            let n = raw
+                .parse::<usize>()
+                .ok()
+                .filter(|&v| v > 0)
+                .ok_or_else(|| format!("--max-import-bytes must be a positive integer (got '{raw}')"))?;
+            sculta_core::import::set_import_limits(Some(n), None);
+        } else if arg == "--max-import-bytes" {
+            let raw = it
+                .next()
+                .ok_or_else(|| "--max-import-bytes requires a positive integer".to_string())?;
+            let n = raw
+                .parse::<usize>()
+                .ok()
+                .filter(|&v| v > 0)
+                .ok_or_else(|| format!("--max-import-bytes must be a positive integer (got '{raw}')"))?;
+            sculta_core::import::set_import_limits(Some(n), None);
+        }
+    }
+    Ok(())
+}
+
 fn main() {
+    if let Err(e) = apply_mcp_limit_args() {
+        eprintln!("ERR: {e}");
+        std::process::exit(2);
+    }
     let mut log_path = parse_log_path_from(std::env::args().skip(1), std::env::var("SCULTA_MCP_LOG").ok());
     // A blank, bare or missing --root stops the server: dropping it would start with no limit.
     let roots = match parse_roots_from(std::env::args().skip(1), std::env::var("SCULTA_MCP_ROOT").ok()) {
@@ -842,6 +1045,10 @@ fn main() {
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut scene = Scene::new();
+    // Agents resend a whole script for every small edit: recompute only what changed.
+    if std::env::var_os("SCULTA_OP_CACHE").is_none_or(|v| v != "0") {
+        scene.enable_op_cache(OP_CACHE_BYTES);
+    }
     scene.set_fs_import_roots(roots);
     let mut rec_seq: u64 = 0;
     let mut journal_warning_shown = false;
@@ -905,7 +1112,7 @@ fn main() {
                 "id": id,
                 "result": {
                     "protocolVersion": "2024-11-05",
-                    "capabilities": { "tools": {} },
+                    "capabilities": { "tools": {}, "prompts": {}, "resources": {} },
                     "serverInfo": { "name": "sculta-mcp", "version": env!("CARGO_PKG_VERSION") }
                 }
             }),
@@ -915,6 +1122,41 @@ fn main() {
                 "id": id,
                 "result": { "tools": tools_schema() }
             }),
+            "prompts/list" => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "prompts": prompts_list() }
+            }),
+            "prompts/get" => {
+                let params = req.get("params").cloned().unwrap_or(json!({}));
+                let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                let args = params.get("arguments").cloned().unwrap_or(json!({}));
+                match prompt_get(name, &args) {
+                    Ok(res) => json!({ "jsonrpc": "2.0", "id": id, "result": res }),
+                    Err(msg) => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": { "code": -32602, "message": msg }
+                    }),
+                }
+            }
+            "resources/list" => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "resources": resources_list() }
+            }),
+            "resources/read" => {
+                let params = req.get("params").cloned().unwrap_or(json!({}));
+                let uri = params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
+                match resource_read(uri) {
+                    Ok(res) => json!({ "jsonrpc": "2.0", "id": id, "result": res }),
+                    Err(msg) => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": { "code": -32602, "message": msg }
+                    }),
+                }
+            }
             "tools/call" => {
                 let params = req.get("params").cloned().unwrap_or(json!({}));
                 let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
@@ -987,6 +1229,56 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn issue_757_mcp_prompts_and_resources_zero_extra_tool_tokens() {
+        // tools/list stays at exactly 4 tools.
+        assert_eq!(tools_schema().as_array().unwrap().len(), 4);
+
+        let prompts = prompts_list();
+        let pnames: Vec<&str> = prompts
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p.get("name").and_then(Value::as_str))
+            .collect();
+        assert_eq!(pnames, ["print-ready-part", "visual-review", "assembly-check"]);
+
+        let got = prompt_get("print-ready-part", &json!({ "part": "bracket" })).unwrap();
+        assert!(got["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("bracket"));
+        let bad_p = prompt_get("nope", &json!({})).unwrap_err();
+        assert!(bad_p.contains("print-ready-part") && bad_p.contains("assembly-check"));
+
+        let res = resources_list();
+        let uris: Vec<&str> = res
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r.get("uri").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            uris,
+            [
+                "sculta://spec",
+                "sculta://spec/deform",
+                "sculta://spec/curves",
+                "sculta://spec/uv",
+                "sculta://spec/normals",
+                "sculta://spec/remesh",
+                "sculta://spec/scene",
+            ]
+        );
+        for uri in uris {
+            let body = resource_read(uri).unwrap();
+            assert_eq!(body["contents"][0]["uri"], uri);
+            assert!(!body["contents"][0]["text"].as_str().unwrap().is_empty());
+        }
+        let bad_u = resource_read("sculta://spec/bogus").unwrap_err();
+        assert!(bad_u.contains("sculta://spec/deform"));
+    }
 
     #[test]
     fn issue_490_mcp_reports_perturbed_boolean() {
@@ -1109,6 +1401,53 @@ mod tests {
         let served = handle_tool_call(&mut scene, "inspect", &json!({ "topic": "normals" }));
         assert!(!served.is_error, "{}", served.text);
         assert!(served.text.contains("Smooth Normals"), "{}", served.text);
+    }
+
+    #[test]
+    fn jpeg_previews_validate_before_eval_and_preserve_batch_order() {
+        let dir = std::env::temp_dir().join(format!("sculta-mcp-jpeg-{}", std::process::id()));
+        let jpg = dir.join("part.JpG");
+        let png = dir.join("part.png");
+        let jpeg = dir.join("scene.jpeg");
+        let mut scene = Scene::new();
+        let code = "a = box(1, 1, 1)\nb = box(2, 1, 1, at=(3, 0, 0))";
+        let bad = handle_tool_call(&mut scene, "eval", &json!({
+            "code": code, "out": [jpg], "view": "invalid"
+        }));
+        assert!(bad.is_error);
+        assert!(scene.part_names().is_empty());
+        assert_eq!(tools_schema().to_string().contains(".jpg"), PreviewFormat::JPEG_ENABLED);
+        if !PreviewFormat::JPEG_ENABLED {
+            assert!(bad.text.contains("--features jpeg"));
+            return;
+        }
+        assert!(bad.text.contains("view"));
+        let r = handle_tool_call(&mut scene, "eval", &json!({
+            "code": code, "out": [jpg, png], "part": "a", "size": 32, "view": "iso"
+        }));
+        assert!(!r.is_error, "{}", r.text);
+        assert!(r.text.contains("128x128 iso preview"));
+        let (blocks, _) = tool_call_content(r);
+        assert_eq!(blocks.len(), 3);
+        let bytes = std::fs::read(&jpg).unwrap();
+        assert!(bytes.starts_with(&[0xff, 0xd8]) && bytes.ends_with(&[0xff, 0xd9]));
+        assert!(bytes.windows(9).any(|w| w == [0xff, 0xc0, 0, 17, 8, 0, 128, 0, 128]));
+        assert_eq!(blocks[1]["mimeType"], "image/jpeg");
+        assert_eq!(blocks[1]["data"], base64_encode(&bytes));
+        assert_eq!(blocks[2]["mimeType"], "image/png");
+        assert_eq!(blocks[2]["data"], base64_encode(&std::fs::read(png).unwrap()));
+
+        let r = handle_tool_call(&mut scene, "export", &json!({
+            "path": jpeg, "scene": true, "size": 193
+        }));
+        assert!(!r.is_error, "{}", r.text);
+        assert!(r.text.contains("193x193 scene quad preview"));
+        let (blocks, _) = tool_call_content(r);
+        let bytes = std::fs::read(jpeg).unwrap();
+        assert!(bytes.windows(9).any(|w| w == [0xff, 0xc0, 0, 17, 8, 0, 193, 0, 193]));
+        assert_eq!(blocks[1]["mimeType"], "image/jpeg");
+        assert_eq!(blocks[1]["data"], base64_encode(&bytes));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1296,7 +1635,7 @@ mod tests {
             let r = handle_tool_call(&mut scene, tool, &args);
             assert!(!r.is_error, "{tool} {args}: {}", r.text);
             if matches!(tool, "eval" | "export") {
-                assert!(r.png_blocks.is_empty(), "{tool} with inline=false must omit base64 PNG block");
+                assert!(r.images.is_empty(), "{tool} with inline=false must omit base64 PNG block");
             }
         }
         assert!(png.exists(), "inline=false must still write the PNG file to disk");
@@ -1698,7 +2037,7 @@ p4 = cyl(0.5, 1, at=(12, 0, 0))";
                     assert_eq!(scene.revision(), rev_before + 1);
                     assert!(!scene.is_stale_since_render());
                     assert!(!scene.is_stale_since_export());
-                    assert_eq!(res.png_blocks.len(), 1);
+                    assert_eq!(res.images.len(), 1);
                 }
                 "fail_eval" => {
                     assert!(res.is_error, "step {step} fail_eval unexpectedly succeeded");
