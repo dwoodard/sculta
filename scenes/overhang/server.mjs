@@ -9,16 +9,17 @@ import { pathToFileURL } from "node:url";
 import { WebSocketServer } from "ws";
 import { newGame, addPlayer, step, roundOver, ranking, awards, DT, IDLE } from "./sim.js";
 import { cleanInput } from "./net.js";
-import { COURSES } from "./courses.js";
 
 const FILES = { "/": "index.html", ...Object.fromEntries(["index.html", "sim.js", "courses.js", "net.js", "crew.js", "world.js", "audio.js", "crew.glb", "kit.glb"].map((f) => ["/" + f, f])) };
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", glb: "model/gltf-binary" };
+// what a match is made of: [mode, course] per round
+const MATCHES = { mix: [["race", 0], ["tether", 1], ["rivet", 3], ["race", 2]], race: [["race", 0], ["race", 1], ["race", 2]], tether: [["tether", 0], ["tether", 1], ["tether", 2]], rivet: [["rivet", 3], ["rivet", 3]] };
 const MAX = 6, KEEP = 30, RESULTS = 8, SEND_EVERY = 3;   // players, seconds a dropped player keeps their place, seconds, ticks
 
 class Room {
-  constructor(code, close) { Object.assign(this, { code, close, seats: [], phase: "lobby", round: 0, game: null, timer: 0, idle: 0 }); }
+  constructor(code, close) { Object.assign(this, { code, close, seats: [], phase: "lobby", match: "mix", rounds: [], round: 0, game: null, timer: 0, idle: 0 }); }
   tell(m) { const s = JSON.stringify(m); for (const p of this.seats) p.ws?.readyState === 1 && p.ws.send(s); }
-  lobby() { this.tell({ t: "room", code: this.code, phase: this.phase, round: this.round, host: this.seats.find((p) => p.ws)?.id, seats: this.seats.map(({ id, name, color, score, ws }) => ({ id, name, color, score, here: !!ws })) }); }
+  lobby() { this.tell({ t: "room", code: this.code, phase: this.phase, match: this.match, round: this.round, host: this.seats.find((p) => p.ws)?.id, seats: this.seats.map(({ id, name, color, score, ws }) => ({ id, name, color, score, here: !!ws })) }); }
   join(ws, name, token) {
     let p = this.seats.find((p) => p.token === token && token);
     if (p) { const old = p.ws; p.ws = ws; old?.close(4001, "opened elsewhere"); }
@@ -29,12 +30,24 @@ class Room {
       if (this.phase === "race") addPlayer(this.game, p.id);
     }
     Object.assign(p, { name: name || p.name || "Crew " + (p.color + 1), gone: 0, queue: [], last: IDLE, ack: 0 });
-    ws.send(JSON.stringify({ t: "hello", id: p.id, token: p.token })); if (this.phase === "race") ws.send(JSON.stringify({ t: "round", course: this.game.course }));
+    ws.send(JSON.stringify({ t: "hello", id: p.id, token: p.token })); if (this.phase === "race") ws.send(JSON.stringify(this.roundInfo()));
     this.lobby(); return p;
   }
   drop(p, ws) { if (p.ws !== ws) return; p.ws = null; p.last = IDLE; p.queue = []; if (this.phase === "lobby") this.seats = this.seats.filter((q) => q !== p); this.lobby(); }
-  start(p) { if (this.phase !== "lobby" || p.id !== this.seats.find((q) => q.ws)?.id) return; for (const q of this.seats) q.score = 0; this.round = 0; this.begin(); }
-  begin() { this.phase = "race"; this.game = newGame(this.round, this.seats.map((p) => p.id)); for (const p of this.seats) p.queue = []; this.tell({ t: "round", course: this.round }); this.lobby(); }
+  roundInfo() { return { t: "round", mode: this.game.mode, course: this.game.course, n: this.round + 1, of: this.rounds.length }; }
+  hosts(p) { return this.phase === "lobby" && p.id === this.seats.find((q) => q.ws)?.id; }
+  pick(p, match) { if (this.hosts(p) && Object.hasOwn(MATCHES, match)) { this.match = match; this.lobby(); } }
+  start(p) {
+    if (!this.hosts(p)) return;
+    this.rounds = this.seats.length > 1 ? MATCHES[this.match] : MATCHES.race;   // alone, only racing makes sense
+    for (const q of this.seats) q.score = 0; this.round = 0; this.begin();
+  }
+  begin() {
+    const [mode, course] = this.rounds[this.round], ids = this.seats.map((p) => p.id);
+    if (mode === "tether") for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }   // new partners every time
+    this.phase = "race"; this.game = newGame(course, ids, mode, Math.floor(Math.random() * 1e6)); for (const p of this.seats) p.queue = []; this.tell(this.roundInfo());
+    this.lobby();
+  }
   tick() {
     for (const p of [...this.seats]) if (!p.ws && ++p.gone * DT > KEEP) { this.seats = this.seats.filter((q) => q !== p); if (this.game) this.game.players = this.game.players.filter((q) => q.id !== p.id); this.lobby(); }
     if (!this.seats.some((p) => p.ws)) { if (++this.idle * DT > KEEP) this.close(); } else this.idle = 0;
@@ -52,10 +65,10 @@ class Room {
       if (roundOver(this.game)) {
         const won = awards(this.game); for (const p of this.seats) p.score += won[p.id] ?? 0;
         this.phase = "results"; this.timer = RESULTS / DT;
-        this.tell({ t: "results", last: this.round === COURSES.length - 1, rows: ranking(this.game).map((p) => ({ id: p.id, time: p.done === null ? null : p.done * DT, falls: p.falls, won: won[p.id] })) }); this.lobby();
+        this.tell({ t: "results", next: this.rounds[this.round + 1] ?? null, rows: ranking(this.game).map((p) => ({ id: p.id, burns: p.burns, time: p.done === null ? null : p.done * DT, falls: p.falls, won: won[p.id] })) }); this.lobby();
       }
     } else if (this.phase === "results" && --this.timer <= 0) {
-      if (++this.round < COURSES.length) this.begin(); else { this.phase = "lobby"; this.game = null; this.seats = this.seats.filter((p) => p.ws); this.lobby(); }
+      if (++this.round < this.rounds.length) this.begin(); else { this.phase = "lobby"; this.game = null; this.seats = this.seats.filter((p) => p.ws); this.lobby(); }
     }
   }
 }
@@ -80,6 +93,7 @@ export function serve({ port = 8787, host = "127.0.0.1", lag = 0 } = {}) {
         room = rooms.get(code); me = room.join(ws, String(m.name || "").replace(/[^\p{L}\p{N} _.-]/gu, "").trim().slice(0, 14), typeof m.token === "string" ? m.token : null);
         if (!me) ws.close(4002, "room full");
       } else if (me && m.t === "i" && Number.isSafeInteger(m.s)) { me.queue.push({ s: m.s, i: cleanInput(m.i) }); if (me.queue.length > 30) me.queue.splice(0, me.queue.length - 30); }
+      else if (me && m.t === "match") room.pick(me, m.match);
       else if (me && m.t === "start") room.start(me);
     };
     ws.on("message", (raw) => (lag ? setTimeout(handle, lag, raw) : handle(raw)));

@@ -14,9 +14,12 @@
   #place { left: 28px; top: 16px; font-size: 64px; font-weight: 800; line-height: 1; } #place small { font-size: 26px; }
   #time { right: 28px; top: 20px; font-size: 32px; text-align: right; } #district { font-size: 16px; font-weight: 600; }
   #track { left: 22%; right: 22%; top: 34px; height: 8px; border-radius: 4px; background: #fff4e080; } #track i { position: absolute; top: 50%; width: 18px; height: 18px; margin: -12px; border-radius: 50%; border: 3px solid var(--ink); } #track i.me { width: 24px; height: 24px; margin: -15px; border-color: #fff; z-index: 1; } #track b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--red); }
+  #board { right: 28px; top: 92px; font-size: 18px; } #board div { display: flex; gap: 10px; justify-content: flex-end; align-items: center; padding: 3px 0; } #board i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ink); } #board .hot { color: #ff9a4a; }
+  #heat { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 140px 30px #ff4a10; opacity: 0; } body:not(.race) #heat { display: none; }
+  fieldset { border: 0; margin: 0 0 18px; padding: 0; display: flex; gap: 8px; flex-wrap: wrap; } legend { font-size: 15px; font-weight: 600; margin-bottom: 7px; padding: 0; } fieldset button { padding: 9px 14px; font-size: 16px; } fieldset button[aria-pressed="false"] { background: #ffffff2b; color: var(--paper); } #about { font-size: 16px; min-height: 3em; }
   #count { left: 0; right: 0; top: 30%; text-align: center; font-size: 120px; font-weight: 800; }
   #radio { left: 50%; bottom: 42px; transform: translateX(-50%); width: min(620px, 80vw); box-sizing: border-box; padding: 16px 22px; background: var(--ink); border-radius: 10px; font-size: 20px; line-height: 1.4; font-weight: 600; text-shadow: none; text-align: center; }
-  #hint { left: 0; right: 0; bottom: 40px; text-align: center; font-size: 20px; }
+  #hint { left: 0; right: 0; bottom: 136px; text-align: center; font-size: 20px; }
   .panel { position: fixed; left: 6vw; bottom: 8vh; width: min(430px, 88vw); } body.race .panel { display: none; }
   #shade { position: fixed; inset: 0; pointer-events: none; background: linear-gradient(90deg, #2a1830e6, #2a183099 38%, transparent 70%); } body.race #shade { display: none; }
   h1 { margin: 0 0 10px; font-size: clamp(56px, 9vw, 112px); line-height: .9; font-weight: 800; letter-spacing: -.04em; color: var(--yellow); } h2 { margin: 0 0 14px; font-size: 40px; line-height: 1.05; }
@@ -34,7 +37,7 @@
 <body>
 <div id="shade"></div>
 <div class="hud" id="place"></div><div class="hud" id="track"></div><div class="hud" id="time"><div id="clock"></div><div id="district"></div></div>
-<div class="hud" id="count"></div><div class="hud" id="radio" role="status"></div><div class="hud" id="hint"></div>
+<div id="heat"></div><div class="hud" id="board"></div><div class="hud" id="count"></div><div class="hud" id="radio" role="status"></div><div class="hud" id="hint"></div>
 <main class="panel" id="menu">
   <h1>Overhang</h1>
   <p>The hanging city is being cut loose. You have one big arm and no jump. Swing for the last anchor.</p>
@@ -43,8 +46,9 @@
 </main>
 <section class="panel" id="lobby" hidden>
   <h2>Room <span id="code"></span></h2><ul id="crew"></ul>
+  <fieldset id="modes"><legend>Match</legend></fieldset><p id="about"></p>
   <div class="row"><button id="start">Start</button><button id="copy" class="quiet">Copy invite link</button></div>
-  <dl><dt>A / D</dt><dd>Run, and pump the swing</dd><dt>Mouse</dt><dd>Aim the arm</dd><dt>Hold click or Space</dt><dd>Hook a yellow ring</dd><dt>Hold right click or Shift</dt><dd>Hook a friend</dd><dt>W / S</dt><dd>Reel in, let out</dd><dt>M</dt><dd>Mute</dd></dl>
+  <dl><dt>A / D</dt><dd>Run, and pump the swing</dd><dt>Mouse</dt><dd>Aim the arm</dd><dt>Hold click or Space</dt><dd>Hook a yellow ring</dd><dt>Hold right click or Shift</dt><dd>Hook a friend</dd><dt>W / S</dt><dd>Reel in, let out, or climb your tether</dd><dt>M</dt><dd>Mute</dd></dl>
 </section>
 <section class="panel" id="results" hidden><h2 id="rtitle"></h2><ul id="rows"></ul><p id="rnext"></p></section>
 <script type="module">
@@ -54,13 +58,16 @@ import { loadWorld } from "./world.js";
 import { createAudio } from "./audio.js";
 import { Predictor } from "./net.js";
 import { COURSES } from "./courses.js";
-import { DT, TUNE, IDLE, newGame, target, anchorOf, frontX, progress, ranking, step, makePilot } from "./sim.js";
+import { links, placeOf, DT, TUNE, IDLE, newGame, target, anchorOf, frontX, progress, ranking, step, makePilot } from "./sim.js";
 
 const $ = (id) => document.getElementById(id), css = (c) => "#" + COLORS[c].toString(16).padStart(6, "0"), store = (k, v) => { try { return v === undefined ? sessionStorage.getItem(k) : sessionStorage.setItem(k, v); } catch { return null; } };
 const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36, 1, 0.5, 600), audio = createAudio();
 const resize = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }; addEventListener("resize", resize); resize();
 
+const MODE = { race: "Race", tether: "Tethered", rivet: "Hot Rivet" };
+const MATCH = { mix: ["Mix", "A race, a tethered run, Hot Rivet, then a last race."], race: ["Race", "Three districts. First to the anchor wins."], tether: ["Tethered", "You're roped to a partner. You both cross the line, and you both fall."], rivet: ["Hot Rivet", "Hook someone to pass the rivet before it blows. Fewest burns wins."] };
+let mode = "race", bangs = 0, holder = null, nextTick = 0;
 let ws = null, me = null, net = null, room = null, course = 0, puppets = {}, was = null, beeps = 0, retry = 0;
 let demo = null, pilots = {}, bot = null;   // bot: test aid, plays for you
 // ---- connection
@@ -73,7 +80,7 @@ function connect(code, name) {
     const m = JSON.parse(e.data);
     if (m.t === "hello") { me = m.id; retry = 0; store("token:" + code, m.token); store("name", name); history.replaceState(null, "", "#" + code); net = new Predictor(me); }
     else if (m.t === "room") { room = m; if (m.phase === "lobby") { demo ||= startDemo(); show("lobby"); } drawLobby(); syncPuppets(); }
-    else if (m.t === "round") { course = m.course; demo = null; net = Object.assign(new Predictor(me), { seq: net?.seq ?? 0 }); world.build(course); was = null; beeps = 0; camX = 0; show("race"); $("district").textContent = COURSES[course].name; }
+    else if (m.t === "round") { course = m.course; mode = m.mode; bangs = 0; holder = null; demo = null; net = Object.assign(new Predictor(me), { seq: net?.seq ?? 0 }); world.build(course); was = null; beeps = 0; camX = 0; show("race"); $("district").textContent = `${COURSES[course].name}, round ${m.n} of ${m.of}`; $("track").hidden = mode === "rivet"; $("board").hidden = mode !== "rivet"; }
     else if (m.t === "s") net.receive(m);
     else if (m.t === "results") drawResults(m);
   };
@@ -86,15 +93,18 @@ function connect(code, name) {
 function drawLobby() {
   $("code").textContent = room.code; const host = room.host === me;
   $("crew").replaceChildren(...room.seats.map((p) => { const li = document.createElement("li"), i = document.createElement("i"), s = document.createElement("span"), e = document.createElement("em"); i.style.background = css(p.color); s.textContent = p.name + (p.id === me ? " (you)" : ""); e.textContent = p.here ? (p.id === room.host ? "Host" : "") : "Away"; li.append(i, s, e); return li; }));
+  const alone = room.seats.length < 2, pick = alone ? "race" : room.match;
+  $("modes").replaceChildren($("modes").firstElementChild, ...Object.entries(MATCH).map(([k, [name]]) => { const b = document.createElement("button"); b.type = "button"; b.textContent = name; b.setAttribute("aria-pressed", k === pick); b.disabled = !host || (alone && k !== "race"); b.onclick = () => ws?.send(JSON.stringify({ t: "match", match: k })); return b; }));
+  $("about").textContent = MATCH[pick][1] + (alone ? " The other modes need a second player." : "");
   $("start").disabled = !host; $("start").textContent = host ? "Start" : "Waiting for the host";
 }
 function drawResults(m) {
   const by = Object.fromEntries(room.seats.map((p) => [p.id, p])); audio.update(0, 0);
-  const rows = m.last ? [...m.rows].sort((a, b) => (by[b.id]?.score ?? 0) + b.won - (by[a.id]?.score ?? 0) - a.won) : m.rows;
+  const last = !m.next, rows = last ? [...m.rows].sort((a, b) => (by[b.id]?.score ?? 0) + b.won - (by[a.id]?.score ?? 0) - a.won) : m.rows;
   const total = (r) => (by[r.id]?.score ?? 0) + r.won;
-  $("rtitle").textContent = m.last ? `${by[rows[0].id]?.name ?? "The crew"} wins` : COURSES[course].name;
-  $("rows").replaceChildren(...rows.filter((r) => by[r.id]).map((r) => { const li = document.createElement("li"), i = document.createElement("i"), s = document.createElement("span"), e = document.createElement("em"), b = document.createElement("strong"); i.style.background = css(by[r.id].color); s.textContent = by[r.id].name; e.textContent = r.time === null ? "Did not finish" : r.time.toFixed(1) + " s"; b.textContent = total(r); li.append(i, s, e, b); return li; }));
-  $("rnext").textContent = m.last ? "The last cable goes, and the city drifts free. The voice on the radio laughs: \"Good crew.\"" : `Next: ${COURSES[course + 1].name}`; show("results");
+  $("rtitle").textContent = last ? `${by[rows[0].id]?.name ?? "The crew"} wins` : `${MODE[mode]}: ${COURSES[course].name}`;
+  $("rows").replaceChildren(...rows.filter((r) => by[r.id]).map((r) => { const li = document.createElement("li"), i = document.createElement("i"), s = document.createElement("span"), e = document.createElement("em"), b = document.createElement("strong"); i.style.background = css(by[r.id].color); s.textContent = by[r.id].name; e.textContent = mode === "rivet" ? `${r.burns} ${r.burns === 1 ? "burn" : "burns"}` : r.time === null ? "Did not finish" : r.time.toFixed(1) + " s"; b.textContent = total(r); li.append(i, s, e, b); return li; }));
+  $("rnext").textContent = last ? course !== 2 ? "Back to the lobby in a moment." : "The last cable goes, and the city drifts free. The voice on the radio laughs: \"Good crew.\"" : `Next: ${MODE[m.next[0]]}, ${COURSES[m.next[1]].name}`; show("results");
 }
 $("form").onsubmit = (e) => { e.preventDefault(); audio.start(); const code = $("room").value.trim().toUpperCase(); if (!/^[A-Z]{4}$/.test(code)) { $("error").textContent = "Room codes are four letters."; return; } $("go").disabled = true; connect(code, $("name").value.trim()); };
 $("start").onclick = () => ws?.send('{"t":"start"}');
@@ -120,12 +130,19 @@ function syncPuppets(seats = room?.phase === "lobby" || !room ? null : room.seat
 let camX = 0, camY = 5, last = performance.now(), bank = 0, still = { x: 0, y: 0 };
 
 function hud(g, p) {
-  const t = g.tick * DT, order = ranking(g), n = order.indexOf(p) + 1; $("place").innerHTML = `${n}<small>${["st", "nd", "rd"][n - 1] ?? "th"}</small>`; $("clock").textContent = Math.max(0, p.done !== null ? p.done * DT : t).toFixed(1);
+  const t = g.tick * DT, order = ranking(g), n = placeOf(g, p, order) + 1, nameOf = (id) => room.seats.find((s) => s.id === id)?.name ?? "your partner", mates = links(g).filter((l) => l.includes(p)).map((l) => nameOf(l.find((q) => q !== p).id)); $("place").innerHTML = `${n}<small>${["st", "nd", "rd"][n - 1] ?? "th"}</small>`; $("clock").textContent = g.rivet ? `Rivet ${Math.min(TUNE.rivets, g.rivet.bang + 1)} of ${TUNE.rivets}` : Math.max(0, p.done !== null ? p.done * DT : t).toFixed(1);
   const track = $("track"); if (track.childElementCount !== g.players.length + 1) track.replaceChildren(document.createElement("b"), ...g.players.map((q) => { const i = document.createElement("i"); i.dataset.id = q.id; return i; }));
   track.firstChild.style.width = Math.max(0, frontX(g) / COURSES[g.course].finish) * 100 + "%"; [...track.children].slice(1).forEach((i, k) => { const q = g.players[k]; i.className = q.id === me ? "me" : ""; i.style.left = progress(g, q) * 100 + "%"; i.style.background = css(room.seats.find((s) => s.id === q.id)?.color ?? 0); });
-  const left = Math.ceil(-t), story = COURSES[g.course].story; $("count").textContent = t < 0 ? (left <= 3 ? left : "") : t < 0.8 ? "Go" : ""; $("radio").hidden = t > 4; $("radio").textContent = story[t < -2.5 ? 0 : 1];
+  const left = Math.ceil(-t), story = mates.length ? [`Dispatch: Short on cable today. You're roped to ${mates.join(" and ")}.`, "Dispatch: One swings, one hangs on, then swap. You both have to cross the line."] : COURSES[g.course].story; $("count").textContent = t < 0 ? (left <= 3 ? left : "") : t < 0.8 ? "Go" : ""; $("radio").hidden = t > 4; $("radio").textContent = story[t < -2.5 ? 0 : 1];
   if (t < 0 && left <= 3 && left !== beeps) { beeps = left; audio.play("beep"); } if (t >= 0 && beeps) { beeps = 0; audio.play("go"); }
-  const held = g.players.some((q) => q.hook?.p === p.id && q.fly <= 0); $("hint").textContent = p.done !== null ? "You made it. Watching the others." : p.dead ? (p.dead * DT > TUNE.respawn ? "The collapse caught you. Hold on." : "") : held ? "Someone has you. Tap A and D to shake loose." : t > 4 && t < 14 && g.course === 0 && !p.falls && p.x < 14 ? "Aim at a yellow ring and hold click to swing" : "";
+  if (g.rivet) {
+    const text = order.map((q) => q.id + q.burns + (g.rivet.holder === q.id)).join(); if ($("board").dataset.k !== text) { $("board").dataset.k = text; $("board").replaceChildren(...order.map((q) => { const d = document.createElement("div"), i = document.createElement("i"), s = document.createElement("span"), b = document.createElement("b"); i.style.background = css(room.seats.find((s) => s.id === q.id)?.color ?? 0); s.textContent = nameOf(q.id); b.textContent = q.burns; d.className = g.rivet.holder === q.id ? "hot" : ""; d.append(s, b, i); return d; })); }
+    if (g.rivet.bang > bangs) { bangs = g.rivet.bang; world.boom(g.rivet.x, g.rivet.y); audio.play("boom"); }
+    if (g.rivet.holder !== holder) { if (g.rivet.holder === me) audio.play("hot"); else if (g.rivet.holder) audio.play("pass"); holder = g.rivet.holder; }
+    const fuse = g.rivet.fuse * DT; if (holder && t >= nextTick) { audio.play("tick"); nextTick = t + Math.max(0.08, Math.min(0.6, fuse / 12)); } if (nextTick > t + 1) nextTick = t;
+    $("heat").style.opacity = holder === me ? 0.45 + 0.3 * Math.sin(t * (6 + 90 / (fuse + 3))) : 0;
+  } else $("heat").style.opacity = 0;
+  const waiting = mates.length && p.x >= COURSES[g.course].finish && p.done === null, held = g.players.some((q) => q.hook?.p === p.id && q.fly <= 0); $("hint").textContent = g.rivet && t > 0 && holder === me && !p.dead ? "You have the rivet. Get close and hold right click to hook it onto someone." : waiting ? "Your partner still has to cross. Haul them over." : p.done !== null ? "You made it. Watching the others." : p.dead ? (p.dead * DT > TUNE.respawn ? "The collapse caught you. Hold on." : "") : held ? "Someone has you. Tap A and D to shake loose." : t > 4 && t < 14 && g.course === 0 && !p.falls && p.x < 14 ? "Aim at a yellow ring and hold click to swing" : "";
 }
 function sounds(p) {
   const now = { hook: !!p.hook, on: !!p.hook && p.fly <= 0, ground: p.ground, bounce: p.bounce, falls: p.falls, cp: p.cp, done: p.done !== null, miss: p.miss };
@@ -139,11 +156,14 @@ function frame(now) {
     if (racing) { const p = n.game.players.find((q) => q.id === me); const i = !p ? IDLE : bot ? bot(n.game, me) : readInput(puppets[me]?.pos ?? p); const m = n.local(i); if (ws?.readyState === 1) ws.send(JSON.stringify(m)); }
     else { n.prev = n.places(); step(n.game, Object.fromEntries(n.game.players.map((p, k) => [p.id, n.game.tick < k * 50 ? IDLE : pilots[p.id](n.game, p.id)]))); if (n.game.players.every((p) => p.done !== null)) { demo = startDemo(); return; } }
   }
-  const g = n.game, view = n.view(bank / DT, dt), focus = (racing && g.players.find((p) => p.id === me && p.done === null)) || g.players.filter((p) => p.done === null).sort((a, b) => b.x - a.x)[0] || g.players[0], at = view[focus.id];
+  const g = n.game, view = n.view(bank / DT, dt), focus = (racing && g.players.find((p) => p.id === me && p.done === null)) || g.players.filter((p) => p.done === null).sort((a, b) => b.x - a.x)[0] || g.players[0], team = g.mode === "tether" ? g.players.filter((p) => p.team === focus.team) : [focus], at = { x: 0, y: 0 };
+  for (const p of team) { at.x += view[p.id].x / team.length; at.y += view[p.id].y / team.length; }
   for (const p of g.players) puppets[p.id]?.update(g, p, view[p.id], time, dt, view);
-  const tx = at.x + THREE.MathUtils.clamp(focus.vx * 0.35, -4, 6) + (racing ? 2 : -7), ty = THREE.MathUtils.clamp(at.y * 0.55 + 3.4, -1, 8), jump = Math.abs(tx - camX) > 40; camX = jump ? tx : camX + (tx - camX) * (1 - Math.exp(-dt * 5)); camY += (ty - camY) * (1 - Math.exp(-dt * 4));
-  camera.position.set(camX, camY + 0.6, 25.5); camera.lookAt(camX, camY, 0); world.update(g, time, dt, camera.position, focus.cp);
-  const mine = racing && g.players.find((p) => p.id === me), h = mine && mine.done === null && !mine.dead && !mine.hook && g.tick >= 0 ? target(g, mine) : null; reticle.visible = !!h; if (h) { const a = h.p !== undefined ? view[h.p] : anchorOf(g, h); reticle.position.set(a.x, a.y, 0.3); reticle.scale.setScalar(1 + Math.sin(time * 9) * 0.07); }
+  const tx = at.x + THREE.MathUtils.clamp(focus.vx * 0.35, -4, 6) + (racing ? 2 : -7), roped = team.length > 1, ty = roped ? THREE.MathUtils.clamp(at.y * 0.8 + 2.4, -5, 8) : THREE.MathUtils.clamp(at.y * 0.55 + 3.4, -1, 8), jump = Math.abs(tx - camX) > 40; camX = jump ? tx : camX + (tx - camX) * (1 - Math.exp(-dt * 5)); camY += (ty - camY) * (1 - Math.exp(-dt * 4));
+  if (COURSES[g.course].arena) { const half = COURSES[g.course].half; camX = 0; camY = 6; camera.position.set(0, 6.4, Math.max(33, half / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / camera.aspect)); } else camera.position.set(camX, camY + 0.6, roped ? 30 : 25.5);   // the arena is always fully in view
+  camera.lookAt(camX, camY, 0);
+  world.drawTethers(links(g).filter(([a, b]) => !a.dead && !b.dead && puppets[a.id] && puppets[b.id]).map(([a, b]) => [puppets[a.id].belt, puppets[b.id].belt, b.link, a.ground && b.ground ? Math.min(view[a.id].y, view[b.id].y) - 0.78 : -99])); world.drawRivet(g.rivet && view[g.rivet.holder] && !g.players.find((q) => q.id === g.rivet.holder)?.dead ? view[g.rivet.holder] : null, (g.rivet?.fuse ?? 0) * DT, time, dt); world.update(g, time, dt, camera.position, focus.cp);
+  const mine = racing && g.players.find((p) => p.id === me), h = mine && mine.done === null && !mine.dead && !mine.hook && g.tick >= 0 ? target(g, mine, mine.aim, g.rivet?.holder === me) ?? target(g, mine) : null; reticle.visible = !!h; if (h) { const a = h.p !== undefined ? view[h.p] : anchorOf(g, h); reticle.position.set(a.x, a.y, 0.3); reticle.scale.setScalar(1 + Math.sin(time * 9) * 0.07); }
   if (mine) { hud(g, mine); sounds(mine); audio.update(mine.done !== null || mine.dead ? 0 : Math.hypot(mine.vx, mine.vy), Math.max(0, 1 - (mine.x - frontX(g)) / 25)); }
   renderer.render(scene, camera);
 }

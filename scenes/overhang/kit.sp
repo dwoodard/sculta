@@ -97,3 +97,8 @@ _o = (90, 0, 0)
 anchor_iron = iron(union([box(0.7, 0.7, 6.4, at=(90, 0, 4.4)), box(3.8, 0.55, 0.55, at=(90, 0, 6.4)), arc_tube(center=(90, 0, 3.6), rx=2.6, rz=2.6, start=-160, end=-20, r=0.36)])) | pivot(_o)
 anchor_flukes = brass([extrude2d([(-0.75, 0), (0.75, 0), (0, 1.3)], -0.25, 0.25) | rot(90, 0, 0) | rot(0, s * 20, 0) | move(90 + s * 2.45, 0, 2.55) for s in [-1, 1]]) | pivot(_o)
 anchor_loop = yellow(torus(0.85, 0.17, segs=48, rings=14, rot=(90, 0, 0), at=(90, 0, 8.3)) | smooth(50)) | pivot(_o)
+
+# ---- rivet: the hot one, half a metre tall. pivot = middle
+_r = (98, 0, 0)
+rivet_hot = revolve([(0, -0.34), (0.13, -0.34), (0.15, -0.30), (0.15, 0.06), (0.32, 0.06), (0.34, 0.12), (0.30, 0.24), (0.18, 0.34), (0, 0.37)], segs=36) | move(98, 0, 0) | smooth(40) | mat("rivet_glow", color=(1.0, 0.32, 0.08), emissive=(1.0, 0.25, 0.03), emissive_strength=3, roughness=0.5) | pivot(_r)
+rivet_tongs = iron(union([torus(0.17, 0.035, segs=28, rings=10, at=(98, 0, -0.10)), box(0.07, 0.07, 0.62, at=(98, 0, -0.68))])) | pivot(_r)

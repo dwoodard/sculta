@@ -31,6 +31,13 @@ Each course is one district. A line or two of radio chatter before each round te
 - **The collapse:** the course falls away behind the pack. If it catches you, or you fall, you return at the last checkpoint and lose time. Nobody is eliminated or left watching.
 - **Match:** 2 to 6 players, three districts, about 90 seconds each. Points for finishing order. Highest total wins.
 
+## Game modes
+
+The host picks the match in the lobby: Mix (race, tethered, Hot Rivet, race), or three rounds of Race, three of Tethered, or two of Hot Rivet. Everything except Race needs two players.
+
+- **Tethered:** random pairs share a 5.5 m rope, and an odd player makes a trio. The team falls, respawns and finishes together. A dangling player holds W to climb, and gets hauled up beside a standing partner. The collapse runs at 75% speed.
+- **Hot Rivet:** an arena where one player holds a live rivet with a hidden fuse of 9 to 14 seconds. Hook someone within 6 m to pass it on. No tag backs for 1.5 seconds. Falling off gives you the rivet. After six bangs, fewest burns wins, then least time holding it.
+
 ## The three districts
 
 | District | Obstacles |

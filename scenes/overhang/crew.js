@@ -29,7 +29,7 @@ export async function loadCrew(scene) {
     const tip = new THREE.Vector3(), end = new THREE.Vector3(), d = new THREE.Vector3();
 
     return {
-      pos: new THREE.Vector3(),
+      pos: new THREE.Vector3(), belt: new THREE.Vector3(),
       update(g, p, at, time, dt, view) {
         const gone = p.dead > 0; root.visible = holder.visible = tag.visible = !gone; rope.visible = false; this.pos.set(at.x, at.y, 0); if (gone) return;
         const ease = (from, to, rate) => from + (to - from) * (1 - Math.exp(-rate * dt)), on = p.hook && p.fly <= 0;
@@ -59,7 +59,7 @@ export async function loadCrew(scene) {
         } else { holder.position.copy(tip); holder.rotation.set(0, 0, dir); }
         s.open = ease(s.open, on ? -0.28 : p.hook || p.miss ? 0.5 : 0.1 + Math.sin(time * 3) * 0.05, 30);
         [0, 1, 2].forEach((i) => { const r = (i * 2 * Math.PI) / 3, f = J["finger" + i]; f.quaternion.setFromAxisAngle(d.set(0, Math.sin(r) , Math.cos(r)), s.open); });
-        tag.position.set(at.x, at.y + 2.1, 0.8);
+        this.belt.set(0, 0.68, 0); body.localToWorld(this.belt); tag.position.set(at.x, at.y + (g.rivet?.holder === p.id ? 3.5 : 2.1), 0.8);
       },
       dispose() { scene.remove(root, holder, rope, tag); tag.material.map.dispose(); tag.material.dispose(); suit.dispose(); },
     };

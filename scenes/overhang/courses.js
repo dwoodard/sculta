@@ -1,4 +1,4 @@
-// The three districts as data. Metres, x right, y up. `solids` are platforms given by their top edge.
+// The three districts and the Hot Rivet arena as data. Metres, x right, y up. `solids` are platforms given by their top edge.
 // hooks: fixed by default. tram slides, wheel turns, sign swings, fragile drops after a grab, snap comes and goes on a timer.
 const deck = (x0, x1, y, h = 0.5) => ({ x0, x1, y, h });
 const ring = (x, y) => ({ kind: "fixed", x, y });
@@ -8,7 +8,7 @@ const sign = (x, y, len, period, phase = 0) => ({ kind: "sign", x, y, len, perio
 const fragile = (x, y) => ({ kind: "fragile", x, y });
 const snap = (x, y, period, on, phase = 0) => ({ kind: "snap", x, y, period, on, phase });
 const line = (x0, x1, y) => ({ kind: "line", x0, x1, y, v: 12 });
-const awning = (x, y) => ({ kind: "awning", x0: x - 1.5, x1: x + 1.5, y, v: 14 });
+const awning = (x, y, v = 14) => ({ kind: "awning", x0: x - 1.5, x1: x + 1.5, y, v });
 const vent = (x, y, h, period, on, phase = 0) => ({ x, y, h, period, on, phase });
 
 export const COURSES = [
@@ -40,5 +40,14 @@ export const COURSES = [
       fragile(138, 9), ring(157, 11), snap(166, 11, 4, 2.8), fragile(177, 11), fragile(204, 11.5), snap(213, 12, 4, 2.8, 1), ring(231, 12), fragile(240, 11.5), snap(249, 11, 4, 2.8, 2), ring(259, 10), fragile(284, 9.5), fragile(293, 10.5), ring(311, 11), snap(321, 11, 4, 2.8), ring(347, 11), snap(352, 11.5, 4, 2.6), fragile(357, 12), snap(366, 12, 4, 2.6, 2), ring(376, 11.5), fragile(386, 10.5)],
     bouncers: [awning(106, 0), line(217, 223, 2)],
     vents: [vent(146, -2, 9, 3, 1.9), vent(150, -2, 9, 3, 1.9, 1.5), vent(226, 0, 9, 3, 1.9), vent(300, -1, 9, 3, 1.9), vent(304, -1, 9, 3, 1.9, 1.5)],
+  },
+  {
+    name: "The Rivet Yard", arena: true, floor: -9, finish: Infinity, ceiling: 17, half: 21,
+    story: ["Dispatch: Some joker left live rivets in the yard.", "Dispatch: If you're holding one, hook someone and pass it on."],
+    checkpoints: [{ x: -7, y: 0 }, { x: 7, y: 0 }, { x: -16, y: 4 }, { x: 16, y: 4 }, { x: -2, y: 7.5 }, { x: 2, y: 7.5 }],   // one spawn each
+    solids: [deck(-9, 9, 0), deck(-19, -13, 4), deck(13, 19, 4), deck(-4, 4, 7.5)],
+    hooks: [ring(-16, 12.5), ring(16, 12.5), ring(-8.5, 9), ring(8.5, 9), ring(0, 14), ring(-11, 14), ring(11, 14)],
+    bouncers: [awning(-11, -1, 17), awning(11, -1, 17)],
+    vents: [],
   },
 ];

@@ -1,0 +1,11 @@
+# Run the server for this computer only
+start port="8787": install
+    PORT={{port}} npm start
+
+# Run the server for everyone on the local network
+lan port="8787": install
+    PORT={{port}} npm run lan
+
+[private]
+install:
+    @[ -d node_modules/ws ] || npm ci

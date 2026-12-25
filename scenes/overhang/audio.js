@@ -13,6 +13,7 @@ export function createAudio() {
   const SOUNDS = {
     fire: () => { hiss(2600, 0.12, 0.35); tone(320, 900, 0.09, 0.12, "sawtooth"); }, latch: () => { tone(1250, 820, 0.16, 0.35, "square"); tone(2100, 1900, 0.22, 0.15); }, release: () => hiss(1300, 0.16, 0.25),
     land: () => { tone(130, 50, 0.16, 0.7, "sine"); hiss(300, 0.1, 0.4); }, bounce: () => tone(180, 620, 0.25, 0.45, "sine"), fall: () => tone(600, 90, 0.7, 0.3, "sawtooth"),
+    tick: () => tone(1500, 1300, 0.05, 0.2, "square"), boom: () => { hiss(180, 0.7, 1.4); tone(160, 30, 0.6, 0.9, "sine"); }, hot: () => tone(300, 900, 0.18, 0.3, "sawtooth"), pass: () => { tone(700, 1100, 0.12, 0.3); },
     lantern: () => [523, 659, 784].forEach((f, i) => tone(f, f, 0.35, 0.22, "triangle", i * 0.09)), beep: () => tone(440, 440, 0.12, 0.25), go: () => tone(880, 880, 0.4, 0.3), done: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.5, 0.28, "triangle", i * 0.12)),
   };
   return {

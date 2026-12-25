@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import WebSocket from "ws";
-import { newGame, step, clone, target, anchorOf, hookLive, frontX, roundOver, ranking, awards, makePilot, TUNE, DT, HH, IDLE, BREAK_AFTER, REGROW } from "./sim.js";
+import { newGame, step, clone, target, anchorOf, hookLive, frontX, roundOver, ranking, awards, links, placeOf, makePilot, TUNE, DT, HH, IDLE, BREAK_AFTER, REGROW } from "./sim.js";
 import { COURSES } from "./courses.js";
 import { Predictor, cleanInput } from "./net.js";
 import { serve } from "./server.mjs";
@@ -60,9 +60,42 @@ test("places decide the points, and unfinished players get one", () => {
   assert.deepEqual(ranking(g).map((p) => p.id), ["b", "a", "c"]); assert.deepEqual(awards(g), { b: 10, a: 7, c: 1 });
   g.tick = 401; assert.ok(!roundOver(g)); g.tick = 400 + TUNE.lastCall / DT + 1; assert.ok(roundOver(g));
 });
-for (const [i, c] of COURSES.entries()) test(`${c.name} can be finished`, () => {
+for (const [i, c] of COURSES.entries()) if (!c.arena) test(`${c.name} can be finished`, () => {
   const g = start(i), pilot = makePilot(), p = g.players[0]; while (p.done === null && g.tick < 60 / DT) step(g, { a: pilot(g, "a") });
   assert.ok(p.done !== null, `stuck at ${p.x}`); assert.ok(p.falls <= 2);
+});
+const all = (g, inp) => Object.fromEntries(g.players.map((p) => [p.id, typeof inp === "function" ? inp(p) : inp]));
+test("tethers pair players up, and an odd one makes a trio", () => {
+  const teams = (n) => newGame(0, [..."abcdef"].slice(0, n), "tether").players.map((p) => p.team).join(""); assert.deepEqual([1, 2, 3, 4, 5, 6].map(teams), ["0", "00", "000", "0011", "00111", "001122"]);
+  assert.equal(links(newGame(0, ["a", "b", "c"], "tether")).length, 2); assert.equal(links(newGame(0, ["a", "b"])).length, 0);
+});
+test("a standing partner holds you when you drop, and you can climb the tether", () => {
+  const g = newGame(0, ["a", "b"], "tether"), [a, b] = g.players; g.tick = 0; a.x = 7; air(g, 1, 11, 0); run(g, all(g, IDLE), 90); assert.equal(b.falls, 0); assert.ok(a.ground && b.y < 0);
+  const low = b.y; run(g, { a: IDLE, b: { ...IDLE, my: 1 } }, 30); assert.ok(b.link < TUNE.tether - 2); run(g, { a: IDLE, b: { ...IDLE, my: 1 } }, 40); assert.ok(b.ground && b.y > low); assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < b.link + 0.05);
+});
+test("tethered players fall together, share lanterns and finish together", () => {
+  const g = newGame(0, ["a", "b"], "tether"), [a, b] = g.players, end = COURSES[0].finish; g.tick = 0; air(g, 0, 80, -13.9); air(g, 1, 80, -12); run(g, all(g, IDLE), 30); assert.ok(a.dead && b.dead);
+  run(g, all(g, IDLE), 60); air(g, 0, 57, 1 + HH); air(g, 1, 55, 1 + HH); run(g, all(g, IDLE), 5); assert.equal(b.cp, 1);
+  air(g, 0, end + 1, 1 + HH); air(g, 1, end - 2, 1 + HH); run(g, all(g, IDLE), 10); assert.equal(a.done, null); run(g, all(g, { ...IDLE, mx: 1 }), 60); assert.ok(a.done !== null && a.done === b.done);
+  assert.equal(placeOf(g, a), placeOf(g, b)); assert.deepEqual(awards(g), { a: 10, b: 10 });
+});
+for (const [i, c] of COURSES.entries()) if (!c.arena) test(`${c.name} can be finished on a tether`, () => {
+  const g = newGame(i, ["a", "b"], "tether"), bots = { a: makePilot(), b: makePilot() }; while (g.players[1].done === null && g.tick < 60 / DT) step(g, all(g, (p) => bots[p.id](g, p.id))); assert.ok(g.players[1].done !== null);
+});
+const yard = (ids = ["a", "b", "c"]) => { const g = newGame(3, ids, "rivet", 4); g.tick = 0; step(g, all(g, IDLE)); return g; };
+test("hooking someone passes the rivet, with no tag back", () => {
+  const g = yard(), a = g.players.find((p) => p.id === g.rivet.holder), b = g.players.find((p) => p !== a); g.players.find((p) => p !== a && p !== b).x = -100; Object.assign(a, { x: -4, y: HH }); Object.assign(b, { x: 0, y: HH });
+  run(g, { [a.id]: { ...IDLE, aim: 0, pal: true } }, 12); assert.equal(g.rivet.holder, b.id); assert.equal(a.hook, null); assert.equal(target(g, b, Math.PI, true), null);
+});
+test("falling off the yard gives you the rivet", () => {
+  const g = yard(), b = g.players.find((p) => p.id !== g.rivet.holder); air(g, g.players.indexOf(b), 30, -8.9); run(g, all(g, IDLE), 10); assert.equal(g.rivet.holder, b.id);
+});
+test("the rivet burns its holder, six end the round, and fewest burns wins", () => {
+  const g = yard(); let n = 0; while (!roundOver(g) && n++ < 7200) step(g, all(g, IDLE)); assert.ok(roundOver(g)); assert.equal(g.players.reduce((s, p) => s + p.burns, 0), TUNE.rivets); assert.deepEqual(g.players.map((p) => p.burns), [2, 2, 2]);   // new rivets go to whoever has the fewest
+  g.players[1].burns = 0; assert.equal(ranking(g)[0].id, "b"); assert.equal(awards(g).b, 10);
+});
+test("the rivet finds a new holder when its holder leaves", () => {
+  const g = yard(); g.players = g.players.filter((p) => p.id !== g.rivet.holder); run(g, all(g, IDLE), 3); assert.ok(g.players.some((p) => p.id === g.rivet.holder));
 });
 test("a pilot can be used for one round after another", () => {
   const pilot = makePilot(); for (const i of [0, 1]) { const g = start(i); run(g, () => ({ a: pilot(g, "a") }), 600); assert.ok(g.players[0].x > 60); }
@@ -89,7 +122,8 @@ test("two players share a room, play, and one can drop out and return", async ()
   try {
     const a = await client(s.port, "ABCD", "Ann"), b = await client(s.port, "ABCD", "Bo<b>"), room = s.rooms.get("ABCD");
     assert.deepEqual(room.seats.map((p) => p.name), ["Ann", "Bob"]);
-    b.ws.send(JSON.stringify({ t: "start" })); await new Promise((r) => setTimeout(r, 60)); assert.equal(room.phase, "lobby");   // only the host starts
+    b.ws.send(JSON.stringify({ t: "start" })); b.ws.send(JSON.stringify({ t: "match", match: "race" })); await new Promise((r) => setTimeout(r, 60)); assert.equal(room.phase, "lobby"); assert.equal(room.match, "mix");   // only the host picks and starts
+    a.ws.send(JSON.stringify({ t: "match", match: "constructor" })); a.ws.send(JSON.stringify({ t: "match", match: "rivet" })); await new Promise((r) => setTimeout(r, 40)); assert.equal(room.match, "rivet"); a.ws.send(JSON.stringify({ t: "match", match: "mix" }));
     a.ws.send(JSON.stringify({ t: "start" })); const st = await b.wait("s"); assert.equal(st.g.players.length, 2);
     room.game.tick = 0; for (let i = 1; i <= 25; i++) b.ws.send(JSON.stringify({ t: "i", s: i, i: { mx: 1, my: 0, aim: 1, hook: false } })); b.ws.send("junk{");
     await new Promise((r) => setTimeout(r, 600)); assert.ok(room.game.players[1].x > 1); assert.ok(Math.abs(room.game.players[0].x) < 0.01);
