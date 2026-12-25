@@ -252,6 +252,7 @@ const VIEWS = {
 const viewKeys = Object.keys(VIEWS);
 const DRIVE = { w: "up", W: "up", ArrowUp: "up", s: "down", S: "down", ArrowDown: "down", a: "left", A: "left", ArrowLeft: "left", d: "right", D: "right", ArrowRight: "right" };
 const held = { up: false, down: false, left: false, right: false };
+const arrows = { up: false, down: false, left: false, right: false };   // arrow keys also drive the rider to full tuck / lean / look
 let fly = null, viewFov = BASE_FOV, eyeLock = false;   // fly: { frame, fromPos, fromTarget, toPos, toTarget, t } in frame-local coords
 function setView(name) {
   const v = VIEWS[name]; if (!v) return;
@@ -281,19 +282,28 @@ addEventListener("keydown", (e) => {
   if (e.key === "c" || e.key === "C") $("chase").click();
   if (e.key === "r" || e.key === "R") $("rig").click();
   if (e.key === " ") { e.preventDefault(); $("ride").click(); }
-  if (DRIVE[e.key] !== undefined) { e.preventDefault(); held[DRIVE[e.key]] = true; if (auto) setAuto(false); if (DRIVE[e.key] === "up" && !riding) $("ride").click(); }
+  if (DRIVE[e.key] !== undefined) { e.preventDefault(); held[DRIVE[e.key]] = true; if (e.key.startsWith("Arrow")) arrows[DRIVE[e.key]] = true; if (auto) setAuto(false); if (DRIVE[e.key] === "up" && !riding) $("ride").click(); }
 });
-addEventListener("keyup", (e) => { if (DRIVE[e.key] !== undefined) held[DRIVE[e.key]] = false; });
-addEventListener("blur", () => { for (const k in held) held[k] = false; });
-document.addEventListener("click", (e) => e.target.closest("button")?.blur());   // keep Space/Enter for the shortcuts
-document.getElementById("info").textContent = "Drag to orbit · scroll to zoom · right-drag to pan · 1–6 views · C chase · R rig · Space ride · W/S throttle · A/D steer (takes over from Auto)";
+addEventListener("keyup", (e) => { if (DRIVE[e.key] !== undefined) { held[DRIVE[e.key]] = false; if (e.key.startsWith("Arrow")) arrows[DRIVE[e.key]] = false; } });
+addEventListener("blur", () => { for (const k in held) held[k] = arrows[k] = false; });
+document.addEventListener("click", (e) => e.target.closest("button")?.blur());
+for (const r of document.querySelectorAll("input[type=range]")) r.addEventListener("change", () => r.blur());   // arrows drive the bike, not the last slider
+document.getElementById("info").textContent = "Drag to orbit · scroll to zoom · right-drag to pan · 1–6 views · C chase · R rig · Space ride · W/S throttle · A/D steer · ↑/↓ speed · ←/→ steer with full rider lean and look (takes over from Auto)";
 if (params.has("chase")) setChase(true); else if (params.get("view")) setView(params.get("view"));
 
-// ride: speed eases toward the slider value (m/s); W/S move the slider. Steering sets a lean target, the lean sets the
-// turn: curvature k = tan(lean) * g / v^2 (capped at a 3 m radius), so the bike leans first and then carves.
+// ride: on autopilot speed eases toward the route speed; manually W/S or up/down accelerate and brake, release coasts. Steering sets a lean target, the lean sets the
+// turn: curvature k = TURN_GAIN * tan(lean) * g / v^2 (capped at a 3 m radius), so the bike leans first and then carves.
+// TURN_GAIN > 1 tightens turns past real physics so they read on screen.
 let v = 0, lag = 0, steer = 0, roll = 0, heading = 0, autoT = 0;
+// target speed lives here as a float; the slider (step 0.5) only displays it, so small per-frame changes are not rounded away
+let targetSpeed = +$("speed").value;
+const setSpeed = (x) => { targetSpeed = THREE.MathUtils.clamp(x, 0, 40); $("speed").value = targetSpeed; };
+$("speed").addEventListener("input", () => { targetSpeed = +$("speed").value; if (!auto) v = targetSpeed; });
+// manual riding is acceleration based: hold up = throttle (fades toward top speed), hold down = brake,
+// let go = coast down on rolling resistance + air drag. The slider then shows the live speed.
+const V_MAX = 40, ACCEL = 9, BRAKE = 14, COAST = 1.2, DRAG = 0.0035;   // m/s, m/s^2, m/s^2, m/s^2, 1/m
 // autopilot: a looping 28 s ride as keyframes [time s, steer -1..1 (+ = right), speed m/s, rider glance deg]
-// corners are taken at 9-12 m/s so the 40-45 degree leans carve 15-20 m radius turns you can see
+// corners are taken at 9-12 m/s so the 45-50 degree leans carve 7-10 m radius turns you can see
 const ROUTE = [[0, 0, 14, 0], [1.2, 0, 16, 55], [2.4, 0, 20, 0], [4.5, 0, 22, 0], [6, 0, 11, 0], [7, 0.95, 11, 0], [11, 0.95, 12, 0],
   [12.2, -1, 9, 0], [13.6, 1, 9, 0], [15, -0.9, 11, 0], [19, -0.9, 12, 0], [20.5, 0, 22, 0], [24, 0, 24, 0], [26.5, 0, 13, -45], [28, 0, 14, 0]];
 function route(t) {
@@ -303,7 +313,11 @@ function route(t) {
 }
 $("auto").classList.toggle("on", auto);
 let riderTuck = 0;
-const G = 9.81, MAX_LEAN = THREE.MathUtils.degToRad(45), MAX_STEER = THREE.MathUtils.degToRad(10);
+const G = 9.81, MAX_LEAN = THREE.MathUtils.degToRad(52), MAX_STEER = THREE.MathUtils.degToRad(12), TURN_GAIN = 1.5;
+// rider: arrows push to full range; otherwise small random fidgets (deg) re-rolled every 1.5-4 s and eased in
+const FULL = { tuck: [25, -15], lean: 25, look: 60 }, FIDGET = { tuck: 2.5, lean: 2.5, look: 12 };
+const ctl = { tuck: 0, lean: 0, look: 0 }, fidget = { tuck: 0, lean: 0, look: 0, want: { tuck: 0, lean: 0, look: 0 }, next: 0 };
+const rnd = (a) => (Math.random() * 2 - 1) * a;
 const prevPos = new THREE.Vector3(), delta = new THREE.Vector3(), KEY_OFFSET = new THREE.Vector3(3, 6, 4);
 const clock = new THREE.Clock(), ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 renderer.setAnimationLoop(() => {
@@ -311,19 +325,24 @@ renderer.setAnimationLoop(() => {
   let steerIn = (held.right ? 1 : 0) - (held.left ? 1 : 0), glance = 0, lookAhead = steerIn;
   if (auto) {
     autoT += dt; const r = route(autoT), ahead = route(autoT + 0.8);   // the rider looks where the bike will be in 0.8 s
-    steerIn = r.steer; $("speed").value = r.speed; glance = r.glance; lookAhead = ahead.steer;
+    steerIn = r.steer; setSpeed(r.speed); glance = r.glance; lookAhead = ahead.steer;
   }
-  if (held.up || held.down) $("speed").value = THREE.MathUtils.clamp(+$("speed").value + (held.up ? 10 : -16) * dt, 0, 40);
-  const target = riding ? +$("speed").value : 0;
-  const dv = (target - v) * Math.min(1, dt * 1.5); v += dv;
+  let dv;
+  if (auto || !riding) dv = ((riding ? targetSpeed : 0) - v) * Math.min(1, dt * 2.5);   // autopilot / parking: ease to target
+  else {
+    const a = held.up && !held.down ? ACCEL * (1 - v / V_MAX) : held.down ? -BRAKE : -(COAST + DRAG * v * v);
+    dv = THREE.MathUtils.clamp(v + a * dt, 0, V_MAX) - v;
+    setSpeed(v + dv);   // the slider follows the live speed
+  }
+  v += dv;
   for (const w of wheels) w.rotation.z -= (v / WHEEL_R) * dt;
 
-  steer += (steerIn - steer) * Math.min(1, dt * 3);
-  roll += (steer * MAX_LEAN * Math.min(1, v / 8) - roll) * Math.min(1, dt * 2.5);
+  steer += (steerIn - steer) * Math.min(1, dt * 6);
+  roll += (steer * MAX_LEAN * Math.min(1, v / 8) - roll) * Math.min(1, dt * 5);
   // the turn comes from the lean: bike roll plus a quarter of the rider's body lean (hanging off moves the combined centre of mass)
-  const riderLean = THREE.MathUtils.degToRad((rig ? rig.pose.lean : 0) + THREE.MathUtils.radToDeg(roll) * 0.35);
+  const riderLean = THREE.MathUtils.degToRad((rig ? rig.pose.lean : 0) + ctl.lean + THREE.MathUtils.radToDeg(roll) * 0.35);
   const effLean = THREE.MathUtils.clamp(roll + riderLean * 0.25, -1.2, 1.2);
-  const k = v > 0.3 ? Math.sign(effLean) * Math.min(Math.tan(Math.abs(effLean)) * G / (v * v), 1 / 3) : 0;
+  const k = v > 0.3 ? Math.sign(effLean) * Math.min(TURN_GAIN * Math.tan(Math.abs(effLean)) * G / (v * v), 1 / 3) : 0;
   heading -= v * k * dt;   // leaning right (+roll, toward +z) turns right
   prevPos.copy(vehicle.position);
   vehicle.position.x += Math.cos(heading) * v * dt; vehicle.position.z -= Math.sin(heading) * v * dt;
@@ -362,7 +381,20 @@ renderer.setAnimationLoop(() => {
   // rider: hangs off into the lean, looks into the corner ahead of the bike, tucks on the gas and sits up on the brakes
   const accelNow = dv / Math.max(dt, 1e-3);
   riderTuck += (THREE.MathUtils.clamp(accelNow * 1.5, -8, 5) - riderTuck) * Math.min(1, dt * 2);
-  if (rig) rig.update(time, v, { lean: THREE.MathUtils.radToDeg(roll) * 0.35, look: -lookAhead * 30 + glance, tuck: riderTuck });
+  // arrows: left/right ease the rider to full lean + look into the turn
+  const side = (arrows.right ? 1 : 0) - (arrows.left ? 1 : 0);
+  const want = { tuck: 0, lean: side * FULL.lean, look: -side * FULL.look };   // up/down arrows are speed only
+  for (const k of ["tuck", "lean", "look"]) ctl[k] += (want[k] - ctl[k]) * Math.min(1, dt * 4);
+  // fidget: small random moves while the arrows are free, faded out while they are held
+  if (time > fidget.next) { fidget.want = { tuck: rnd(FIDGET.tuck), lean: rnd(FIDGET.lean), look: rnd(FIDGET.look) }; fidget.next = time + 1.5 + Math.random() * 2.5; }
+  const calm = side ? 0 : 1;
+  for (const k of ["tuck", "lean", "look"]) fidget[k] += (fidget.want[k] * calm - fidget[k]) * Math.min(1, dt * 1.5);
+  const clamp = THREE.MathUtils.clamp;
+  if (rig) rig.update(time, v, {
+    lean: clamp(THREE.MathUtils.radToDeg(roll) * 0.35 + ctl.lean + fidget.lean, -FULL.lean, FULL.lean),
+    look: clamp(-lookAhead * 30 + glance + ctl.look + fidget.look, -FULL.look, FULL.look),
+    tuck: clamp(riderTuck + ctl.tuck + fidget.tuck, FULL.tuck[1], FULL.tuck[0]),
+  });
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
   $("hud").textContent = v > 0.2 || Math.abs(roll) > 0.01 ? `${Math.round(v * 3.6)} km/h · lean ${Math.round(Math.abs(THREE.MathUtils.radToDeg(roll)))}°` : "";
   composer.render();
