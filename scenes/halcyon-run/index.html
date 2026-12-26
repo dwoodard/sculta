@@ -57,7 +57,7 @@
   <h1 id="title">Halcyon<span>Night Run</span></h1>
   <p id="sub">Open road, all night. Hit the glowing ramp trucks, throw tricks, and link them with wheelies and rail grinds. Bail and you lose the chain.</p>
   <button id="go" disabled>Loading</button>
-  <dl id="keys"><dt>W / ↑</dt><dd>Throttle</dd><dt>S / ↓</dt><dd>Brake</dd><dt>A D / ← →</dt><dd>Lean</dd><dt>Shift</dt><dd>Boost</dd><dt>Gold bar</dt><dd>Tricks fill it. Full makes you invincible: keep boosting to hold it, and do tricks to reach level 3. Each level doubles your speed</dd><dt>Space</dt><dd>Hold and let go to jump</dd><dt>In the air</dt><dd>A D spin · W S flip · Q E barrel roll (hold Shift to roll faster)</dd><dt>Tap Q or E</dt><dd>Wheelie or stoppie: links tricks, balance with W S</dd><dt>Hop onto a rail</dt><dd>Grind: balance with A D, Space to jump off</dd><dt>C · M · P</dt><dd>Camera · mute · pause</dd></dl>
+  <dl id="keys"><dt>W / ↑</dt><dd>Throttle</dd><dt>S / ↓</dt><dd>Brake</dd><dt>A D / ← →</dt><dd>Lean</dd><dt>Shift</dt><dd>Boost</dd><dt>Gold bar</dt><dd>Tricks fill it. Full makes you invincible: keep boosting to hold it, and do tricks to reach level 3, which lasts 3 seconds. Each level doubles your speed</dd><dt>Space</dt><dd>Hold and let go to jump</dd><dt>In the air</dt><dd>A D spin · W S flip · Q E barrel roll (hold Shift to roll faster)</dd><dt>Tap Q or E</dt><dd>Wheelie or stoppie: links tricks, balance with W S</dd><dt>Hop onto a rail</dt><dd>Grind: balance with A D, Space to jump off</dd><dt>C · M · P</dt><dd>Camera · mute · pause</dd></dl>
 </main>
 <script type="module">
 import * as THREE from "three";
@@ -132,9 +132,9 @@ function hud(dt) {
   $("score").textContent = Math.round(game.score).toLocaleString(); $("best").textContent = best ? `Best ${best.toLocaleString()}` : "";
   $("sector").textContent = `Sector ${game.sector}`; $("gate").textContent = `Next gate ${Math.max(0, Math.ceil(game.sector * SECTOR - game.s))} m`;
   $("speed").textContent = Math.round(game.v * 3.6); $("boostBar").firstChild.style.transform = `scaleX(${game.boost / 100})`;
-  const dying = game.invOn && !(game.boosting && game.accel >= 0), cls = game.invOn ? (dying ? "dying" : `on l${game.invLevel}`) : ""; $("bars").className = `hud ${cls}`; $("aura").className = cls;
+  const dying = game.invOn && game.invLevel < INV_LEVELS && !(game.boosting && game.accel >= 0), cls = game.invOn ? (dying ? "dying" : `on l${game.invLevel}`) : ""; $("bars").className = `hud ${cls}`; $("aura").className = cls;
   $("invBar").firstChild.style.transform = `scaleX(${game.inv})`;
-  $("invText").textContent = !game.invOn ? `${Math.floor(game.inv * 100)}%` : dying ? `${game.boostKey ? "Do a trick" : "Hold Shift"}  ${(game.inv * INV_TIME).toFixed(1)} s` : game.invLevel < INV_LEVELS ? "Keep boosting" : "Max level";
+  $("invText").textContent = !game.invOn ? `${Math.floor(game.inv * 100)}%` : dying ? `${game.boostKey ? "Do a trick" : "Hold Shift"}  ${(game.inv * INV_TIME).toFixed(1)} s` : game.invLevel < INV_LEVELS ? "Keep boosting" : `Max level  ${(game.inv * INV_TIME).toFixed(1)} s`;
   [...$("pips").children].forEach((e, i) => e.style.setProperty("--p", `${100 * (i < game.invLevel ? 1 : i === game.invLevel ? game.invNext : 0)}%`));
   document.documentElement.style.setProperty("--neon", `#${world.neon.getHexString()}`);
 }

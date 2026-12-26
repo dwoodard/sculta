@@ -95,18 +95,19 @@ export class Game {
   }
   // ---- invincibility: trick points fill the bar (inv 0..1) and a full bar switches it on. Boosting without losing speed
   // holds it, anything else drains it in INV_TIME, and a trick with the boost key held refills it and
-  // counts toward the next level (invNext 0..1), up to INV_LEVELS. Empty means start over.
+  // counts toward the next level (invNext 0..1), up to INV_LEVELS. The last level cannot be held or
+  // refilled: it always runs out in INV_TIME. Empty means start over.
   earnInv(points) {
     if (this.invOn) {
-      if (!this.boostKey) return; this.inv = 1; if (this.invLevel >= INV_LEVELS) return;
+      if (!this.boostKey || this.invLevel >= INV_LEVELS) return; this.inv = 1;
       this.invNext += points / INV_POINTS; if (this.invNext >= 1) { this.invNext = 0; this.invLevel++; this.emit("invincible", { level: this.invLevel }); }
       return;
     }
     this.inv = Math.min(1, this.inv + points / INV_POINTS); if (this.inv >= 1) { this.invOn = true; this.invLevel = 1; this.invNext = 0; this.emit("invincible", { level: 1 }); }
   }
   drainInv(v0, dt) {
-    if (!this.invOn || (this.boosting && this.v >= v0)) return;
-    this.inv = Math.max(0, this.inv - dt / INV_TIME); if (!this.inv) { this.invOn = false; this.invLevel = this.invNext = 0; if (this.v > V_BOOST * 1.1) this.safeT = Math.max(this.safeT, 1); this.emit("fade"); }
+    if (!this.invOn || (this.invLevel < INV_LEVELS && this.boosting && this.v >= v0)) return;
+    this.inv = Math.max(0, this.inv - dt / INV_TIME); if (!this.inv) { this.invOn = false; this.invLevel = this.invNext = 0; if (this.v > V_BOOST * 1.1) this.safeT = Math.max(this.safeT, 1.5); this.emit("fade"); }
   }
   bank() {
     const c = this.chain; if (!c) return; this.chain = null; if (!c.mult) c.mult = 1;
