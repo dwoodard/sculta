@@ -197,13 +197,13 @@ export async function loadWorld(scene) {
   const trailGeo = new THREE.BufferGeometry(); trailGeo.setAttribute("position", new THREE.BufferAttribute(trailPos, 3)); trailGeo.setAttribute("color", new THREE.BufferAttribute(trailCol, 3)); trailGeo.setIndex(trailIdx);
   const trail = new THREE.Mesh(trailGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
   trail.frustumCulled = false; scene.add(trail);
-  function updateTrail(pos, strength, boost, heading, gold) {
+  function updateTrail(pos, strength, boost, heading, level) {
     const wx = Math.sin(heading) * 0.05, wz = Math.cos(heading) * 0.05;   // flat ribbon, so the chase camera sees its width
     if (!hist.length || hist[0].distanceToSquared(pos) > 0.09) { hist.unshift(pos.clone()); if (hist.length > TN) hist.pop(); } else hist[0].copy(pos);
     for (let i = 0; i < TN; i++) {
       const p = hist[Math.min(i, hist.length - 1)], f = (1 - i / (TN - 1)) ** 1.6 * strength;
       trailPos.set([p.x - wx, p.y, p.z - wz, p.x + wx, p.y, p.z + wz], i * 6);
-      for (const o of [0, 3]) trailCol.set(gold ? [f * 1.1, f * 0.7, f * 0.15] : boost ? [f * 0.1, f * 0.5, f * 1.1] : [f * 0.75, f * 0.015, f * 0.01], i * 6 + o);
+      for (const o of [0, 3]) trailCol.set(level ? INV_COLORS[level - 1].map((c) => c * f) : boost ? [f * 0.1, f * 0.5, f * 1.1] : [f * 0.75, f * 0.015, f * 0.01], i * 6 + o);
     }
     trailGeo.attributes.position.needsUpdate = trailGeo.attributes.color.needsUpdate = true;
   }
@@ -233,7 +233,7 @@ export async function loadWorld(scene) {
     neon: pal.neon,
     update(game, time, dt, camera, bikePos, tailWorld) {
       updateRoad(game.s); sync(game, time); updateWrecks(dt); updateSparks(dt);
-      updateTrail(tailWorld, Math.min(1, game.v / 40) * (game.crashT > 0 ? 0 : 1), game.boosting, track.heading(game.s), game.invOn);
+      updateTrail(tailWorld, Math.min(1, game.v / 40) * (game.crashT > 0 ? 0 : 1), game.boosting, track.heading(game.s), game.invLevel);
       const want = PALETTES[(game.sector - 1) % PALETTES.length]; for (const k in pal) pal[k].lerp(want[k], Math.min(1, dt * 1.2));
       for (const m of neonMats) { m.emissive.copy(pal.neon); if (m !== railMat) m.color.copy(pal.neon); }
       scene.fog.color.copy(pal.fog); sky.material.uniforms.fogC.value.copy(pal.fog); sky.material.uniforms.glow.value.copy(pal.glow);
@@ -246,4 +246,5 @@ export async function loadWorld(scene) {
     },
   };
 }
+const INV_COLORS = [[1.1, 0.7, 0.15], [1.1, 0.2, 0.75], [0.6, 0.35, 1.2]];   // gold, pink, violet: one per invincibility level
 const WARM = new THREE.Color(0xffc080);

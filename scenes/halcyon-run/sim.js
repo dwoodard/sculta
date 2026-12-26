@@ -8,7 +8,7 @@ const ROOF = { sedan: 1.36, van: 2.14, truck: 3.5, ramp: 2.4 };
 export const RAMP = { x0: -5.5, x1: 2.6, z0: 0.15, z1: 2.4 };
 export const AIR_G = 10, SPIN_RATE = 7.4, FLIP_RATE = 7, ROLL_RATE = 7.4, ROLL_BOOST = 3.2;   // m/s^2, rad/s x3, roll speed-up while the boost key is held
 export const RAIL = { d: 9.3, z: 0.87 }, CHAIN_TIME = 2.5;   // guard rail line; seconds on the ground before a chain banks
-export const INV_POINTS = 2500, INV_TIME = 3, INV_SPEED = 2;   // trick points that start invincibility; seconds it lasts once the rider stops boosting; boost speed and pull are multiplied by this
+export const INV_POINTS = 2500, INV_TIME = 3, INV_SPEED = 2, INV_LEVELS = 3;   // trick points per level; seconds it lasts once the rider stops boosting; each level multiplies boost speed and pull by this; last level
 const TAU = Math.PI * 2;
 export const laneD = (lane) => (lane - (LANES - 1) / 2) * LANE_W;
 const LANE_V = [31, 28, 25, 22];   // fast lane on the left
@@ -55,7 +55,7 @@ export class Game {
       time: 0, s: 0, d: laneD(1), v: 24, vd: 0, lean: 0, accel: 0, steer: 0,
       boost: 30, boosting: false, score: 0, holds: {}, chain: null, manual: null, grind: 0, bal: 0, balT: 0, wasManual: false, wasNose: false, sector: 1,
       nearMisses: 0, cellsTaken: 0, crashes: 0, topSpeed: 0, bestChain: 0,
-      inv: 0, invOn: false, boostKey: false, smashed: 0, wrecked: new Map(),
+      inv: 0, invOn: false, invLevel: 0, invNext: 0, boostKey: false, smashed: 0, wrecked: new Map(),
       crashT: 0, safeT: 2, scrapeT: 0, cars: [], cells: [], events: [], nextCell: 220, nextId: 1, gaps: [],
       air: false, z: 0, vz: 0, charge: 0, spin: 0, flip: 0, roll: 0, grabs: {}, grab: null, armed: {}, ramp: null, wheelie: 0, nextRamp: 160, landings: 0,
     });
@@ -94,14 +94,19 @@ export class Game {
     c.pts += worth; c.mult += mult; c.names.push(name); c.t = CHAIN_TIME; this.earnInv(worth); return worth;
   }
   // ---- invincibility: trick points fill the bar (inv 0..1) and a full bar switches it on. Boosting without losing speed
-  // holds it, anything else drains it in INV_TIME, and a trick with the boost key held refills it. Empty means start over.
+  // holds it, anything else drains it in INV_TIME, and a trick with the boost key held refills it and
+  // counts toward the next level (invNext 0..1), up to INV_LEVELS. Empty means start over.
   earnInv(points) {
-    if (this.invOn) { if (this.boostKey) this.inv = 1; return; }
-    this.inv = Math.min(1, this.inv + points / INV_POINTS); if (this.inv >= 1) { this.invOn = true; this.emit("invincible"); }
+    if (this.invOn) {
+      if (!this.boostKey) return; this.inv = 1; if (this.invLevel >= INV_LEVELS) return;
+      this.invNext += points / INV_POINTS; if (this.invNext >= 1) { this.invNext = 0; this.invLevel++; this.emit("invincible", { level: this.invLevel }); }
+      return;
+    }
+    this.inv = Math.min(1, this.inv + points / INV_POINTS); if (this.inv >= 1) { this.invOn = true; this.invLevel = 1; this.invNext = 0; this.emit("invincible", { level: 1 }); }
   }
   drainInv(v0, dt) {
     if (!this.invOn || (this.boosting && this.v >= v0)) return;
-    this.inv = Math.max(0, this.inv - dt / INV_TIME); if (!this.inv) { this.invOn = false; this.emit("fade"); }
+    this.inv = Math.max(0, this.inv - dt / INV_TIME); if (!this.inv) { this.invOn = false; this.invLevel = this.invNext = 0; if (this.v > V_BOOST * 1.1) this.safeT = Math.max(this.safeT, 1); this.emit("fade"); }
   }
   bank() {
     const c = this.chain; if (!c) return; this.chain = null; if (!c.mult) c.mult = 1;
@@ -182,7 +187,10 @@ export class Game {
 
   // input: { steer -1..1 (+ right), gas, brake, boost, jump, roll -1..1 (+ right), nohands, superman }. On the
   // ground a tap of roll left or nohands starts or ends a wheelie, and a tap of roll right or superman a stoppie.
-  step(input, dt) {
+  step(input, dt) {   // very fast rides are cut into short steps, so the bike cannot jump past a car, a cell or a ramp
+    const n = Math.max(1, Math.ceil(this.v * dt / 2)); for (let i = 0; i < n; i++) this.tick(input, dt / n);
+  }
+  tick(input, dt) {
     this.time += dt; this.boostKey = !!input.boost;
     const down = { left: input.steer < 0, right: input.steer > 0, gas: input.gas, brake: input.brake, rollL: input.roll < 0, rollR: input.roll > 0 };
     for (const k in down) this.holds[k] = down[k] ? (this.holds[k] || 0) + dt : 0;
@@ -194,8 +202,8 @@ export class Game {
     const wasBoosting = this.boosting;
     this.boosting = !!(power && input.boost && (this.air || this.manual || this.grind || !input.brake) && this.boost > (wasBoosting ? 0 : 10));
     if (this.boosting && !wasBoosting) this.emit("boost");
-    const surge = this.invOn && this.boosting ? INV_SPEED : 1, top = V_BOOST * surge;
-    if (this.crashT <= 0 && this.v > top) this.v = Math.max(top, this.v - 35 * dt);   // speed from invincibility is gone by the time the bar runs out
+    const surge = this.invOn && this.boosting ? INV_SPEED ** this.invLevel : 1, top = V_BOOST * surge;
+    if (this.crashT <= 0 && this.v > top) this.v = Math.max(top, this.v - Math.max(35, (this.v - V_BOOST) / (this.invOn ? Math.max(0.05, this.inv * INV_TIME * 0.85) : 0.5)) * dt);   // speed from invincibility is gone by the time the bar runs out
     if (this.crashT > 0) {
       this.v = Math.max(0, this.v - 60 * dt); this.crashT -= dt;
       if (this.crashT <= 0) this.respawn();
@@ -211,7 +219,7 @@ export class Game {
     // steering: a lateral speed target, plus the push toward the outside of the bend that the player has to hold against
     const k = this.track.curve(this.s), steer = this.crashT > 0 || this.air || this.grind ? 0 : clamp(input.steer || 0, -1, 1);
     this.steer = near(this.steer, steer, 6 * dt);
-    const grip = (5 + 0.12 * this.v) * Math.min(1, this.v / 12) * (this.manual ? 0.7 : 1), push = this.air ? 0 : 0.28 * Math.min(this.v, V_BOOST) ** 2 * k;   // capped, or no bend could be held at invincible speed
+    const grip = (5 + 0.12 * Math.min(this.v, V_BOOST * 2)) * Math.min(1, this.v / 12) * (this.manual ? 0.7 : 1), push = this.air ? 0 : 0.28 * Math.min(this.v, V_BOOST) ** 2 * k;   // capped, or no bend could be held at invincible speed
     this.vd += (this.steer * grip - push + (this.air ? this.railPull() : this.rampPull(push)) - this.vd) * Math.min(1, (this.air ? 1.5 : 7) * dt);
     this.d += this.vd * dt;
     const lean = this.air ? 0 : clamp(Math.atan(this.v * this.v * k / (1.7 * G)) + this.steer * 0.55 * Math.min(1, this.v / 15), -0.95, 0.95);
@@ -323,7 +331,7 @@ export class Game {
   }
 
   crash(car, bail = false) {
-    this.crashes++; this.crashT = 1.5; this.inv = 0; this.invOn = false; Object.assign(this, { air: false, z: 0, vz: 0, spin: 0, flip: 0, roll: 0, grab: null, ramp: null, charge: 0, manual: null, grind: 0 });
+    this.crashes++; this.crashT = 1.5; this.inv = 0; this.invOn = false; this.invLevel = this.invNext = 0; Object.assign(this, { air: false, z: 0, vz: 0, spin: 0, flip: 0, roll: 0, grab: null, ramp: null, charge: 0, manual: null, grind: 0 });
     const lost = this.chain ? Math.round(this.chain.pts * Math.max(1, this.chain.mult)) : 0; this.chain = null; this.d = clamp(this.d, -HALF_ROAD, HALF_ROAD); this.boosting = false;
     this.v = Math.min(this.v, Math.max(8, car.v * 0.9 * (bail ? 0.5 : 1))); this.vd = 0; this.emit("crash", { s: this.s, d: this.d, bail, lost });
   }

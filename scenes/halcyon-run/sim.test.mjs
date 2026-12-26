@@ -1,7 +1,7 @@
 // node --test scenes/halcyon-run/sim.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Game, Track, pilot, laneD, KINDS, HALF_ROAD, V_BOOST, INV_POINTS, INV_SPEED } from "./sim.js";
+import { Game, Track, pilot, laneD, KINDS, HALF_ROAD, V_BOOST, INV_POINTS, INV_SPEED, INV_LEVELS } from "./sim.js";
 
 const DT = 1 / 60;
 const run = (g, input, seconds, each) => { for (let t = 0; t < seconds; t += DT) { g.step(typeof input === "function" ? input(g) : input, DT); each?.(g); } return g; };
@@ -187,4 +187,18 @@ test("invincible boosting doubles the top speed, and the extra speed is gone whe
 test("every bend can still be held at invincible speed", () => {
   const g = charged(); g.s = 1000; let edge = 0; run(g, (x) => { x.boost = 100; x.inv = 1; return { boost: true, steer: Math.max(-1, Math.min(1, -x.d * 0.8 + x.track.curve(x.s) * 150)) }; }, 30, (x) => { edge = Math.max(edge, Math.abs(x.d)); });
   assert.ok(edge < HALF_ROAD - 1, `edge ${edge}`); assert.equal(g.crashes, 0); assert.equal(g.v, V_BOOST * INV_SPEED);
+});
+test("invincibility levels up three times, each doubling the speed, and then stops", () => {
+  const g = charged(), full = (x) => { x.boost = 100; x.d = 0; return { boost: true, gas: true }; }; assert.equal(g.invLevel, 1);
+  for (let level = 1; level <= 3; level++) { assert.equal(g.invLevel, level); run(g, full, 6); assert.equal(g.v, V_BOOST * 2 ** level); g.trick(`T${level}`, INV_POINTS); }
+  assert.equal(g.invLevel, INV_LEVELS); run(g, full, 3); assert.equal(g.v, V_BOOST * 8); assert.equal(g.crashes, 0);
+  run(g, (x) => { x.d = 0; return { gas: true }; }, 2.9); assert.equal(g.invOn, true); run(g, { gas: true }, 0.2); assert.equal(g.invLevel, 0); assert.ok(g.v <= V_BOOST * 1.05, `v ${g.v}`);
+});
+test("tricks without the boost key do not count toward the next level", () => { const g = charged(); run(g, {}, 0.1); g.trick("A", INV_POINTS); assert.equal(g.invLevel, 1); assert.equal(g.invNext, 0); });
+test("at level three the bike still hits every car, cell and ramp in its way", () => {
+  for (let i = 0; i < 12; i++) {
+    const g = charged(); g.invLevel = 3; g.v = V_BOOST * 8; g.boost = 50; g.s = 0; g.cars = [car({ s: 150 + i, d: g.d })]; g.cells = [{ id: 7, s: 190 + i, d: g.d }]; run(g, { boost: true }, 0.35);
+    assert.equal(g.smashed, 1); assert.equal(g.cellsTaken, 1);
+    const h = charged(); h.invLevel = 3; h.v = V_BOOST * 8; h.boost = 100; h.s = 0; h.cars = [car({ kind: "ramp", s: 150 + i, d: h.d })]; run(h, { boost: true }, 0.4); assert.equal(h.air, true); assert.equal(h.smashed, 0);
+  }
 });
