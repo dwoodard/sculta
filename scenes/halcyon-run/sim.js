@@ -8,7 +8,7 @@ const ROOF = { sedan: 1.36, van: 2.14, truck: 3.5, ramp: 2.4 };
 export const RAMP = { x0: -5.5, x1: 2.6, z0: 0.15, z1: 2.4 };
 export const AIR_G = 10, SPIN_RATE = 7.4, FLIP_RATE = 7, ROLL_RATE = 7.4, ROLL_BOOST = 3.2;   // m/s^2, rad/s x3, roll speed-up while the boost key is held
 export const RAIL = { d: 9.3, z: 0.87 }, CHAIN_TIME = 2.5;   // guard rail line; seconds on the ground before a chain banks
-export const INV_POINTS = 2500, INV_TIME = 3;   // trick points that start invincibility; seconds it lasts once the rider stops boosting
+export const INV_POINTS = 2500, INV_TIME = 3, INV_SPEED = 2;   // trick points that start invincibility; seconds it lasts once the rider stops boosting; boost speed and pull are multiplied by this
 const TAU = Math.PI * 2;
 export const laneD = (lane) => (lane - (LANES - 1) / 2) * LANE_W;
 const LANE_V = [31, 28, 25, 22];   // fast lane on the left
@@ -176,7 +176,7 @@ export class Game {
     if (!list.length) { this.emit("touch"); return true; }
     const sketchy = miss > 0.4 || !!grab;   // messy landing: half the points and no multiplier
     let base = 0; for (const [name, points] of list) base += this.trick(name, points * (sketchy ? 0.5 : 1), { mult: sketchy ? 0 : 1 });
-    const boost = Math.round(Math.min(50, 8 + base * list.length / 30)); this.boost = Math.min(100, this.boost + boost); if (!sketchy) this.v = Math.min(V_BOOST, this.v + 5);
+    const boost = Math.round(Math.min(50, 8 + base * list.length / 30)); this.boost = Math.min(100, this.boost + boost); if (!sketchy) this.v = Math.max(this.v, Math.min(V_BOOST, this.v + 5));
     this.emit("land", { run: list.map((t) => t[0]).join(" + "), points: base, boost, sketchy }); return true;
   }
 
@@ -194,13 +194,15 @@ export class Game {
     const wasBoosting = this.boosting;
     this.boosting = !!(power && input.boost && (this.air || this.manual || this.grind || !input.brake) && this.boost > (wasBoosting ? 0 : 10));
     if (this.boosting && !wasBoosting) this.emit("boost");
+    const surge = this.invOn && this.boosting ? INV_SPEED : 1, top = V_BOOST * surge;
+    if (this.crashT <= 0 && this.v > top) this.v = Math.max(top, this.v - 35 * dt);   // speed from invincibility is gone by the time the bar runs out
     if (this.crashT > 0) {
       this.v = Math.max(0, this.v - 60 * dt); this.crashT -= dt;
       if (this.crashT <= 0) this.respawn();
     } else if ((this.air || this.manual || this.grind) && !this.boosting) {   // the throttle and brake keys are busy; a rail pulls the bike along
       if (this.grind) this.v = near(this.v, Math.max(this.v, V_MAX), 5 * dt);
     } else if (input.brake && !this.air && !this.manual && !this.grind) this.v = Math.max(0, this.v - 33.8 * dt);
-    else if (this.boosting) { this.v = Math.min(V_BOOST, this.v + 26 * dt); this.boost = Math.max(0, this.boost - 26 * dt); }
+    else if (this.boosting) { this.v = Math.max(this.v, Math.min(top, this.v + 26 * surge * dt)); this.boost = Math.max(0, this.boost - 26 * dt); }
     else if (this.v > V_MAX) this.v = Math.max(V_MAX, this.v - 9 * dt);
     else if (power && input.gas) this.v = Math.min(V_MAX, this.v + 17 * (1 - 0.8 * this.v / V_MAX) * dt);
     else this.v = Math.max(0, this.v - (1.5 + 0.002 * this.v * this.v) * dt);
@@ -209,7 +211,7 @@ export class Game {
     // steering: a lateral speed target, plus the push toward the outside of the bend that the player has to hold against
     const k = this.track.curve(this.s), steer = this.crashT > 0 || this.air || this.grind ? 0 : clamp(input.steer || 0, -1, 1);
     this.steer = near(this.steer, steer, 6 * dt);
-    const grip = (5 + 0.12 * this.v) * Math.min(1, this.v / 12) * (this.manual ? 0.7 : 1), push = this.air ? 0 : 0.28 * this.v * this.v * k;
+    const grip = (5 + 0.12 * this.v) * Math.min(1, this.v / 12) * (this.manual ? 0.7 : 1), push = this.air ? 0 : 0.28 * Math.min(this.v, V_BOOST) ** 2 * k;   // capped, or no bend could be held at invincible speed
     this.vd += (this.steer * grip - push + (this.air ? this.railPull() : this.rampPull(push)) - this.vd) * Math.min(1, (this.air ? 1.5 : 7) * dt);
     this.d += this.vd * dt;
     const lean = this.air ? 0 : clamp(Math.atan(this.v * this.v * k / (1.7 * G)) + this.steer * 0.55 * Math.min(1, this.v / 15), -0.95, 0.95);

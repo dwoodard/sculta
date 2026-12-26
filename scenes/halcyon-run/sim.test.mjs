@@ -1,7 +1,7 @@
 // node --test scenes/halcyon-run/sim.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Game, Track, pilot, laneD, KINDS, HALF_ROAD, V_BOOST, INV_POINTS } from "./sim.js";
+import { Game, Track, pilot, laneD, KINDS, HALF_ROAD, V_BOOST, INV_POINTS, INV_SPEED } from "./sim.js";
 
 const DT = 1 / 60;
 const run = (g, input, seconds, each) => { for (let t = 0; t < seconds; t += DT) { g.step(typeof input === "function" ? input(g) : input, DT); each?.(g); } return g; };
@@ -179,3 +179,12 @@ test("an invincible bike knocks cars away and cannot bail, and crashes again onc
   run(g, { gas: true }, 3.2); g.d = laneD(1); g.vd = 0; g.cars = [car({ s: g.s + 30 })]; run(g, { gas: true }, 1.5); assert.equal(g.crashes, 1); assert.equal(g.inv, 0);
 });
 test("a boosted backflip does not brake the bike", () => { const g = empty(); g.v = 60; g.boost = 100; g.step({}, DT); g.launch(8, false); run(g, { boost: true, brake: true }, 0.8); assert.ok(g.v > 60); });
+test("invincible boosting doubles the top speed, and the extra speed is gone when the bar runs out", () => {
+  const g = charged(); run(g, (x) => { x.boost = 100; x.d = 0; return { boost: true, gas: true }; }, 4); assert.equal(g.v, V_BOOST * INV_SPEED); assert.equal(g.inv, 1);
+  while (g.invOn) { g.d = 0; g.step({ gas: true }, DT); } assert.ok(g.v <= V_BOOST, `v ${g.v}`); assert.equal(g.crashes, 0);
+  const h = empty(); h.v = 60; run(h, (x) => { x.boost = 100; return { boost: true }; }, 4); assert.equal(h.v, V_BOOST);
+});
+test("every bend can still be held at invincible speed", () => {
+  const g = charged(); g.s = 1000; let edge = 0; run(g, (x) => { x.boost = 100; x.inv = 1; return { boost: true, steer: Math.max(-1, Math.min(1, -x.d * 0.8 + x.track.curve(x.s) * 150)) }; }, 30, (x) => { edge = Math.max(edge, Math.abs(x.d)); });
+  assert.ok(edge < HALF_ROAD - 1, `edge ${edge}`); assert.equal(g.crashes, 0); assert.equal(g.v, V_BOOST * INV_SPEED);
+});

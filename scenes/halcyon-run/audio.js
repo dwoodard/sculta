@@ -15,7 +15,7 @@ export function createAudio() {
     if (!ctx) return; const t = ctx.currentTime, f = 70 + v * 6.5 + (boost ? 60 : 0);
     motorA.frequency.setTargetAtTime(f, t, 0.05); motorB.frequency.setTargetAtTime(f * 2.01, t, 0.05);
     motorGain.gain.setTargetAtTime(quiet ? 0 : 0.035 + (gas ? 0.05 : 0) + (boost ? 0.04 : 0), t, 0.08);
-    windFilter.frequency.setTargetAtTime(300 + v * 14, t, 0.1); windGain.gain.setTargetAtTime(quiet ? 0 : 0.3 * (v / 72) ** 2, t, 0.1);
+    windFilter.frequency.setTargetAtTime(300 + v * 14, t, 0.1); windGain.gain.setTargetAtTime(quiet ? 0 : 0.3 * Math.min(1.3, v / 72) ** 2, t, 0.1);
   }
   function tone(type, from, to, dur, gain, delay = 0) {
     const t = ctx.currentTime + delay, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + dur);
