@@ -49,7 +49,7 @@
   <h1 id="title">Halcyon<span>Night Run</span></h1>
   <p id="sub">Open road, all night. Hit the glowing ramp trucks, throw tricks, and link them with wheelies and rail grinds. Bail and you lose the chain.</p>
   <button id="go" disabled>Loading</button>
-  <dl id="keys"><dt>W / ↑</dt><dd>Throttle</dd><dt>S / ↓</dt><dd>Brake</dd><dt>A D / ← →</dt><dd>Lean</dd><dt>Shift</dt><dd>Boost</dd><dt>Space</dt><dd>Hold and let go to jump</dd><dt>In the air</dt><dd>A D spin · W S flip · Q no-hander · E superman</dd><dt>Tap Q or E</dt><dd>Wheelie or stoppie: links tricks, balance with W S</dd><dt>Hop onto a rail</dt><dd>Grind: balance with A D, Space to jump off</dd><dt>C · M · P</dt><dd>Camera · mute · pause</dd></dl>
+  <dl id="keys"><dt>W / ↑</dt><dd>Throttle</dd><dt>S / ↓</dt><dd>Brake</dd><dt>A D / ← →</dt><dd>Lean</dd><dt>Shift</dt><dd>Boost</dd><dt>Space</dt><dd>Hold and let go to jump</dd><dt>In the air</dt><dd>A D spin · W S flip · Q E barrel roll (hold Shift to roll faster)</dd><dt>Tap Q or E</dt><dd>Wheelie or stoppie: links tricks, balance with W S</dd><dt>Hop onto a rail</dt><dd>Grind: balance with A D, Space to jump off</dd><dt>C · M · P</dt><dd>Camera · mute · pause</dd></dl>
 </main>
 <script type="module">
 import * as THREE from "three";
@@ -91,7 +91,7 @@ Top speed ${Math.round(game.topSpeed * 3.6)} km/h`;
 addEventListener("pagehide", saveBest);
 $("go").onclick = () => { $("go").blur(); play(); };
 
-const KEY = { KeyW: "gas", ArrowUp: "gas", KeyS: "brake", ArrowDown: "brake", KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right", ShiftLeft: "boost", ShiftRight: "boost", Space: "jump", KeyQ: "nohands", KeyE: "superman" };
+const KEY = { KeyW: "gas", ArrowUp: "gas", KeyS: "brake", ArrowDown: "brake", KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right", ShiftLeft: "boost", ShiftRight: "boost", Space: "jump", KeyQ: "rollL", KeyE: "rollR" };
 addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (KEY[e.code] && state === "play" && !paused) { e.preventDefault(); held.add(e.code); }
@@ -103,7 +103,7 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("keyup", (e) => held.delete(e.code)); addEventListener("blur", () => held.clear());   // focus can flicker (overlays, extensions), so only a hidden tab pauses
  document.addEventListener("visibilitychange", () => { if (document.hidden) pause(true); });
-function input() { const k = {}; for (const c of held) k[KEY[c]] = true; return { steer: (k.right ? 1 : 0) - (k.left ? 1 : 0), gas: !!k.gas, brake: !!k.brake, boost: !!k.boost, jump: !!k.jump, nohands: !!k.nohands, superman: !!k.superman }; }
+function input() { const k = {}; for (const c of held) k[KEY[c]] = true; return { steer: (k.right ? 1 : 0) - (k.left ? 1 : 0), gas: !!k.gas, brake: !!k.brake, boost: !!k.boost, jump: !!k.jump, roll: (k.rollR ? 1 : 0) - (k.rollL ? 1 : 0) }; }
 
 // ---- HUD
 let trickT = 0, toastT = 0, flash = 0, shake = 0;
@@ -172,7 +172,7 @@ function frame() {
     bike.vehicle.position.set(p.x, p.y + game.z, p.z); bike.vehicle.rotation.set(0, p.h - Math.atan2(game.vd, Math.max(game.v, 8)) * 0.8, Math.atan(p.slope));
     bike.vehicle.visible = game.safeT <= 0 || game.time < 2.1 || Math.floor(time * 12) % 2 === 0;   // blink while protected after a crash
     fwd.set(Math.cos(p.h), 0, -Math.sin(p.h));
-    bike.update(time, dt, { v: game.v, lean: game.lean, steer: game.steer, accel: game.accel, brake: cmd.brake, boost: game.boosting, crash, crashSide, air: game.air, vz: game.vz, spin: game.spin, flip: game.flip, grab: game.grab, charge: game.charge, wheelie: game.wheelie, manual: game.manual, grind: game.grind, bal: game.bal, onRamp: !!game.ramp && !game.air, lookIn: clamp(game.steer + game.track.curve(game.s + 50) * 200, -1, 1) });
+    bike.update(time, dt, { v: game.v, lean: game.lean, steer: game.steer, accel: game.accel, brake: cmd.brake, boost: game.boosting, crash, crashSide, air: game.air, vz: game.vz, spin: game.spin, flip: game.flip, roll: game.roll, grab: game.grab, charge: game.charge, wheelie: game.wheelie, manual: game.manual, grind: game.grind, bal: game.bal, onRamp: !!game.ramp && !game.air, lookIn: clamp(game.steer + game.track.curve(game.s + 50) * 200, -1, 1) });
     bike.vehicle.updateMatrixWorld(true); bike.leaner.localToWorld(tailWorld.copy(bike.tailPos));
     if (crash && game.v > 4) world.burst(tmp.copy(bike.vehicle.position).setY(p.y + 0.15), 2, 0xffb050, fwd.clone().multiplyScalar(game.v * 0.5), 5);
     placeCamera(dt, p); world.update(game, time, dt, camera, bike.vehicle.position, tailWorld); events(); hud(dt);

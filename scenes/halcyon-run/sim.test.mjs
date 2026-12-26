@@ -136,3 +136,20 @@ test("a trick key pressed right at the lip counts", () => {
 test("a straight hop from the shoulder reaches the rail, from an outer lane it does not", () => {
   for (const [d, want] of [[6.8, 1], [-6.8, -1], [laneD(3), 0]]) { const g = empty(); g.v = 50; g.d = d; run(g, { jump: true }, 0.4); run(g, {}, 1.6, (x) => { if (x.grind) x.bal = 0; }); assert.equal(g.grind, want, `from ${d}`); }
 });
+test("holding Q or E in the air is a barrel roll to that side, and it lands clean", () => {
+  for (const side of [-1, 1]) {
+    const g = empty(); g.v = 50; let peak = 0; const ev = hop(g, (x) => { if (x.air) peak = Math.abs(x.roll) > Math.abs(peak) ? x.roll : peak; return { roll: x.air && Math.abs(x.roll) < TAU * 0.7 ? side : 0 }; }, 1.7), land = ev.find((e) => e.type === "land");
+    assert.equal(land?.run, "Barrel roll"); assert.equal(land.sketchy, false); assert.equal(Math.sign(peak), side); assert.equal(g.roll, 0); assert.equal(g.crashes, 0);
+  }
+});
+test("holding boost speeds up the barrel roll, even with an empty tank", () => {
+  const turned = (boost, tank) => { const g = empty(); g.v = 50; g.step({}, DT); g.launch(7, false); g.boost = tank; run(g, { roll: 1, boost }, 0.4); return g.roll; };
+  assert.ok(turned(true, 100) > turned(false, 100) * 2); assert.equal(turned(true, 0), turned(true, 100));
+});
+test("landing half way through a barrel roll bails", () => {
+  const g = empty(); g.v = 50; const ev = hop(g, (x) => ({ roll: x.air && x.vz < -3.1 ? 1 : 0 }), 2); assert.ok(ev.some((e) => e.type === "crash" && e.bail)); assert.equal(g.roll, 0);
+});
+test("the roll keys still start a wheelie and a stoppie on the ground, but not when held through a landing", () => {
+  for (const [roll, kind] of [[-1, "Wheelie"], [1, "Stoppie"]]) { const g = empty(); g.v = 50; run(g, { roll }, 0.05); assert.equal(g.manual, kind); }
+  const g = empty(); g.v = 50; g.launch(0.5, false); g.armed.rollL = false; run(g, { roll: -1 }, 0.5); assert.equal(g.air, false); assert.equal(g.manual, null);
+});
