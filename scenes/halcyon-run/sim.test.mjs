@@ -1,7 +1,7 @@
 // node --test scenes/halcyon-run/sim.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Game, Track, pilot, laneD, KINDS, HALF_ROAD, V_BOOST } from "./sim.js";
+import { Game, Track, pilot, laneD, KINDS, HALF_ROAD, V_BOOST, INV_POINTS } from "./sim.js";
 
 const DT = 1 / 60;
 const run = (g, input, seconds, each) => { for (let t = 0; t < seconds; t += DT) { g.step(typeof input === "function" ? input(g) : input, DT); each?.(g); } return g; };
@@ -153,3 +153,29 @@ test("the roll keys still start a wheelie and a stoppie on the ground, but not w
   for (const [roll, kind] of [[-1, "Wheelie"], [1, "Stoppie"]]) { const g = empty(); g.v = 50; run(g, { roll }, 0.05); assert.equal(g.manual, kind); }
   const g = empty(); g.v = 50; g.launch(0.5, false); g.armed.rollL = false; run(g, { roll: -1 }, 0.5); assert.equal(g.air, false); assert.equal(g.manual, null);
 });
+
+// ---- invincibility
+const charged = () => { const g = empty(); g.v = 60; g.boost = 100; g.trick("360", INV_POINTS); return g; };
+test("trick points fill the bar and a full bar switches invincibility on", () => {
+  const g = empty(); g.trick("360", INV_POINTS / 2); assert.equal(g.inv, 0.5); assert.equal(g.invOn, false); run(g, { gas: true }, 5); assert.equal(g.inv, 0.5);
+  g.trick("Backflip", INV_POINTS / 2); assert.equal(g.invOn, true); assert.ok(g.drain().some((e) => e.type === "invincible"));
+});
+test("boosting holds the bar; letting go empties it in 3 seconds, and it can be earned again", () => {
+  const g = charged(); run(g, { boost: true, gas: true }, 2); assert.equal(g.inv, 1);
+  run(g, { gas: true }, 2.8); assert.equal(g.invOn, true); run(g, { gas: true }, 0.4); assert.equal(g.invOn, false); assert.equal(g.inv, 0);
+  g.trick("Barrel roll", INV_POINTS); assert.equal(g.invOn, true);
+});
+test("braking drains the bar even with boost held, and so does an empty tank", () => {
+  const a = charged(); run(a, { boost: true, brake: true }, 1); assert.ok(a.inv < 0.7);
+  const b = charged(); b.boost = 0; run(b, { boost: true, gas: true }, 1); assert.ok(b.inv < 0.7);
+});
+test("a trick refills the bar only with the boost key held", () => {
+  for (const boost of [true, false]) { const g = charged(); g.boost = 0; run(g, { boost }, 1.5); g.trick("Near miss", 100); assert.equal(g.inv === 1, boost); }
+});
+test("an invincible bike knocks cars away and cannot bail, and crashes again once it runs out", () => {
+  const g = charged(); g.cars = [car({ s: g.s + 30 })]; run(g, { boost: true, gas: true }, 1.5); assert.equal(g.crashes, 0); assert.equal(g.smashed, 1); assert.equal(g.cars.length, 0);
+  const h = charged(); h.launch(3, false); h.roll = Math.PI; h.z = 0.01; h.vz = -1; run(h, { boost: true }, 0.1); assert.equal(h.crashes, 0); assert.equal(h.air, false);
+  const w = charged(); w.startBalance("Wheelie"); w.bal = 0.999; run(w, { boost: true, gas: true }, 0.8); assert.equal(w.crashes, 0);
+  run(g, { gas: true }, 3.2); g.d = laneD(1); g.vd = 0; g.cars = [car({ s: g.s + 30 })]; run(g, { gas: true }, 1.5); assert.equal(g.crashes, 1); assert.equal(g.inv, 0);
+});
+test("a boosted backflip does not brake the bike", () => { const g = empty(); g.v = 60; g.boost = 100; g.step({}, DT); g.launch(8, false); run(g, { boost: true, brake: true }, 0.8); assert.ok(g.v > 60); });
